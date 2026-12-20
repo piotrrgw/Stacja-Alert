@@ -6,6 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -15,7 +16,6 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.AudioAttributes;
-import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,9 +33,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Natywna usługa pierwszoplanowa (Foreground Service typu location) dla AKB Client APK.
- * Utrzymuje stabilny odbiór GPS oraz wyzwalanie alarmów zbliżania do stacji także przy
- * wygaszonym ekranie lub w tle (gdy WebView i timery JS są uśpione przez Androida).
+ * Natywna usługa pierwszoplanowa (Foreground Service typu location) dla aplikacji AKB APK.
+ * Utrzymuje stabilny odbiór GPS, najwyższy priorytet powiadomień (również na ekranie blokady)
+ * oraz wyzwalanie 3-krotnego gongu kolejowego (ding-dong x3) także w tle i przy zgaszonym ekranie.
  */
 public class AkbTrackingService extends Service {
 
@@ -51,19 +51,136 @@ public class AkbTrackingService extends Service {
     public static final String EXTRA_ALERTS_ENABLED = "alertsEnabled";
     public static final String EXTRA_ALERT_KEY = "alertKey";
 
-    public static final String CHANNEL_TRACKING_ID = "akb_tracking_service_v1";
-    public static final String CHANNEL_ALERT_ID = "akb_station_alerts_v1";
+    // Nowe ID kanałów (v2) gwarantują natychmiastową aktualizację dźwięku 3x ding-dong
+    // oraz najwyższego priorytetu (IMPORTANCE_HIGH) także na telefonach z wcześniejszą wersją APK.
+    private static final String LEGACY_CHANNEL_TRACKING_ID = "akb_tracking_service_v1";
+    private static final String LEGACY_CHANNEL_ALERT_ID = "akb_station_alerts_v1";
+    public static final String CHANNEL_TRACKING_ID = "akb_tracking_service_v2";
+    public static final String CHANNEL_ALERT_ID = "akb_station_alerts_v2";
 
     private static final int NOTIFICATION_ID_TRACKING = 42001;
-    private static final int NOTIFICATION_ID_ALERT = 42002;
+    public static final int NOTIFICATION_ID_ALERT = 42002;
     private static final double STATION_PROXIMITY_KM = 0.85;
     private static final double KM_PER_DEG = 111.32;
     private static final long MAX_WAKELOCK_MS = 12L * 60L * 60L * 1000L; // max 12 h służby
 
     private static volatile boolean running = false;
+    private static volatile String activeTrainKey = "";
+    private static volatile String activeTrainLabel = "";
+    private static volatile boolean activeAlertsEnabled = false;
+    private static volatile Location lastKnownFix = null;
+    private static volatile boolean lastKnownFixAccurate = false;
 
     public static boolean isRunning() {
         return running;
+    }
+
+    public static String getActiveTrainKey() {
+        return activeTrainKey;
+    }
+
+    public static String getActiveTrainLabel() {
+        return activeTrainLabel;
+    }
+
+    public static boolean isActiveAlertsEnabled() {
+        return activeAlertsEnabled;
+    }
+
+    public static Location getLastLocation() {
+        return lastKnownFix;
+    }
+
+    public static boolean isLastLocationAccurate() {
+        return lastKnownFixAccurate;
+    }
+
+    public static Uri getAlertSoundUri(Context ctx) {
+        return Uri.parse(
+            ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + ctx.getPackageName() + "/" + R.raw.akb_ding_dong_3x
+        );
+    }
+
+    public static void ensureChannels(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        // Usuń stare kanały v1, aby w ustawieniach Androida nie było duplikatów ze starym dźwiękiem / priorytetem
+        try { nm.deleteNotificationChannel(LEGACY_CHANNEL_TRACKING_ID); } catch (Exception ignored) {}
+        try { nm.deleteNotificationChannel(LEGACY_CHANNEL_ALERT_ID); } catch (Exception ignored) {}
+
+        // 1. Kanał śledzenia GPS — najwyższy priorytet (IMPORTANCE_HIGH -> ekran blokady i góra paska),
+        //    ale bez dźwięku i wibracji przy aktualizacjach odległości co kilka sekund.
+        NotificationChannel trackCh = new NotificationChannel(
+            CHANNEL_TRACKING_ID,
+            "Śledzenie trasy pociągu (GPS w tle)",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        trackCh.setDescription("Wyświetla bieżącą pozycję pociągu między stacjami na pasku powiadomień i ekranie blokady.");
+        trackCh.setSound(null, null);
+        trackCh.enableVibration(false);
+        trackCh.setShowBadge(false);
+        trackCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(trackCh);
+
+        // 2. Kanał alarmu zbliżania do stacji — najwyższy priorytet + własny 3-krotny gong PKP (ding-dong x3)
+        NotificationChannel alertCh = new NotificationChannel(
+            CHANNEL_ALERT_ID,
+            "Alarmy zbliżania do stacji (Ding-Dong 3x)",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        alertCh.setDescription("Głośne powiadomienia z 3-krotnym gongiem kolejowym o zbliżaniu się pociągu do postoju.");
+        alertCh.enableVibration(true);
+        alertCh.setVibrationPattern(new long[] { 0, 350, 150, 350, 150, 350 });
+        alertCh.enableLights(true);
+        alertCh.setLightColor(Color.parseColor("#10b981"));
+        alertCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        try { alertCh.setBypassDnd(true); } catch (Exception ignored) {}
+
+        Uri customSound = getAlertSoundUri(ctx);
+        AudioAttributes attrs = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+        alertCh.setSound(customSound, attrs);
+        nm.createNotificationChannel(alertCh);
+    }
+
+    public static PendingIntent createOpenAppPendingIntent(Context ctx) {
+        Intent openIntent = new Intent(ctx, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getActivity(ctx, 1001, openIntent, flags);
+    }
+
+    public static void postStationAlertNotification(Context ctx, String title, String body, int notifId) {
+        if (ctx == null) return;
+        ensureChannels(ctx);
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        Uri customSound = getAlertSoundUri(ctx);
+        Notification notif = new NotificationCompat.Builder(ctx, CHANNEL_ALERT_ID)
+            .setSmallIcon(R.drawable.ic_stat_akb)
+            .setColor(Color.parseColor("#10b981"))
+            .setContentTitle(title != null && !title.isEmpty() ? title : "Asystent Kas Biletowych")
+            .setContentText(body != null ? body : "")
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setSound(customSound)
+            .setVibrate(new long[] { 0, 350, 150, 350, 150, 350 })
+            .setLights(Color.parseColor("#10b981"), 600, 400)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenAppPendingIntent(ctx))
+            .build();
+
+        nm.notify(notifId, notif);
     }
 
     private static class StopPoint {
@@ -92,7 +209,7 @@ public class AkbTrackingService extends Service {
     private double lastFixLng = Double.NaN;
     private long lastFixTimeMs = 0L;
     private long lastGpsProviderFixMs = 0L;
-    private String lastNotifBody = "";
+    private String lastNotifSignature = "";
 
     private final LocationListener gpsListener = new LocationListener() {
         @Override
@@ -137,7 +254,7 @@ public class AkbTrackingService extends Service {
     public void onCreate() {
         super.onCreate();
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-        ensureNotificationChannels();
+        ensureChannels(this);
     }
 
     @Override
@@ -156,11 +273,15 @@ public class AkbTrackingService extends Service {
 
         if (ACTION_UPDATE_ALERTS.equals(action)) {
             alertsEnabled = intent.getBooleanExtra(EXTRA_ALERTS_ENABLED, alertsEnabled);
+            activeAlertsEnabled = alertsEnabled;
             if (!alertsEnabled) {
                 cancelStationAlertNotification();
             }
-            if (running) {
-                updateTrackingNotification(buildDefaultStatusText());
+            if (running && lastKnownFix != null) {
+                handleNativeLocation(lastKnownFix, lastKnownFixAccurate);
+            } else if (running) {
+                String def = buildDefaultStatusText();
+                updateTrackingNotification(buildTrackingTitle(""), def, def);
             }
             return START_STICKY;
         }
@@ -183,6 +304,7 @@ public class AkbTrackingService extends Service {
             trainLabel = nextLabel.trim();
         }
         String cleanNextKey = (nextKey != null && !nextKey.trim().isEmpty()) ? nextKey.trim() : "TRAIN";
+        boolean sameTrain = running && cleanNextKey.equals(trainKey);
         if (!cleanNextKey.equals(trainKey)) {
             trainKey = cleanNextKey;
             alertedStations.clear();
@@ -194,9 +316,21 @@ public class AkbTrackingService extends Service {
         parseStops(stopsJson);
 
         running = true;
-        startForegroundSafely(buildTrackingNotification(buildDefaultStatusText()));
+        activeTrainKey = trainKey;
+        activeTrainLabel = trainLabel;
+        activeAlertsEnabled = alertsEnabled;
+
+        if (!sameTrain || lastKnownFix == null) {
+            String def = buildDefaultStatusText();
+            startForegroundSafely(buildTrackingNotification(buildTrackingTitle(""), def, def));
+        }
         acquireWakeLockSafely();
         startLocationUpdates();
+
+        // Jeśli wracamy np. z history.html i mamy świeży fix GPS, natychmiast prześlij go do WebView
+        if (lastKnownFix != null && (System.currentTimeMillis() - lastKnownFix.getTime()) < 60000L) {
+            handleNativeLocation(lastKnownFix, lastKnownFixAccurate);
+        }
 
         return START_STICKY;
     }
@@ -289,6 +423,10 @@ public class AkbTrackingService extends Service {
 
     private void stopTrackingAndSelf(boolean notifyJsStopped) {
         running = false;
+        activeTrainKey = "";
+        activeTrainLabel = "";
+        activeAlertsEnabled = false;
+        lastNotifSignature = "";
         stopLocationUpdates();
         releaseWakeLockSafely();
         cancelStationAlertNotification();
@@ -306,6 +444,9 @@ public class AkbTrackingService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        activeTrainKey = "";
+        activeTrainLabel = "";
+        activeAlertsEnabled = false;
         stopLocationUpdates();
         releaseWakeLockSafely();
         super.onDestroy();
@@ -336,6 +477,9 @@ public class AkbTrackingService extends Service {
 
     private void handleNativeLocation(Location loc, boolean isAccurate) {
         if (!running) return;
+        lastKnownFix = loc;
+        lastKnownFixAccurate = isAccurate;
+
         double userLat = loc.getLatitude();
         double userLng = loc.getLongitude();
 
@@ -349,9 +493,11 @@ public class AkbTrackingService extends Service {
                 speedSuffix = " • " + kmh + " km/h";
             }
         }
+        String title = buildTrackingTitle(speedSuffix);
 
         if (stops.isEmpty()) {
-            updateTrackingNotification("Aktywny GPS w tle" + speedSuffix + (alertsEnabled ? " • Alarm WŁ." : ""));
+            String msg = "Aktywny GPS w tle" + (alertsEnabled ? " • Alarm 3x WŁ." : "");
+            updateTrackingNotification(title, msg, msg);
             saveLastFix(userLat, userLng);
             return;
         }
@@ -376,23 +522,41 @@ public class AkbTrackingService extends Service {
             return;
         }
 
+        Locale plLocale = Locale.forLanguageTag("pl");
+
         // 3. Postój w obrębie stacji (<= 0.85 km)
         if (minDist <= STATION_PROXIMITY_KM || stops.size() < 2) {
             StopPoint st = stops.get(closestIdx);
             cancelStationAlertNotification();
-            String body = String.format(
-                Locale.forLanguageTag("pl"),
-                "W obrębie stacji: %s (~%.1f km)%s",
-                st.name,
-                minDist,
-                speedSuffix
-            );
-            updateTrackingNotification(body);
+            String shortText;
+            String bigText;
+            if (closestIdx + 1 < stops.size()) {
+                StopPoint nextStop = stops.get(closestIdx + 1);
+                double nextDist = dists[closestIdx + 1];
+                shortText = String.format(
+                    plLocale,
+                    "Na stacji: %s (%.1f km) • Następna: %s (%.1f km)",
+                    st.name, minDist, nextStop.name, nextDist
+                );
+                bigText = String.format(
+                    plLocale,
+                    "Na stacji: %s (%.1f km)\nNastępna stacja: %s (%.1f km)",
+                    st.name, minDist, nextStop.name, nextDist
+                );
+            } else {
+                shortText = String.format(
+                    plLocale,
+                    "Na stacji końcowej: %s (%.1f km)",
+                    st.name, minDist
+                );
+                bigText = shortText;
+            }
+            updateTrackingNotification(title, shortText, bigText);
             saveLastFix(userLat, userLng);
             return;
         }
 
-        // 4. Szlak pomiędzy stacjami — ta sama projekcja geometryczna co w public/js/index.js
+        // 4. Szlak pomiędzy stacjami — ta sama projekcja geometryczna co w web/js/index.js
         double cosLat = Math.cos(Math.toRadians(userLat));
         double moveUx = Double.NaN;
         double moveUy = Double.NaN;
@@ -461,19 +625,23 @@ public class AkbTrackingService extends Service {
 
         StopPoint segStart = stops.get(bestSegIdx);
         StopPoint segEnd = stops.get(bestSegIdx + 1);
+        double segStartDist = dists[bestSegIdx];
         double segEndDist = dists[bestSegIdx + 1];
 
-        // 5. Aktualizacja stałego paska powiadomień
-        String body = String.format(
-            Locale.forLanguageTag("pl"),
-            "Następny postój: %s (~%.1f km)%s",
-            segEnd.name,
-            segEndDist,
-            speedSuffix
+        // 5. Aktualizacja stałego paska powiadomień i ekranu blokady
+        String shortText = String.format(
+            plLocale,
+            "Odjechałeś: %s (%.1f km) • Następna: %s (%.1f km)",
+            segStart.name, segStartDist, segEnd.name, segEndDist
         );
-        updateTrackingNotification(body);
+        String bigText = String.format(
+            plLocale,
+            "Odjechałeś ze stacji: %s (%.1f km)\nNastępna stacja: %s (%.1f km)",
+            segStart.name, segStartDist, segEnd.name, segEndDist
+        );
+        updateTrackingNotification(title, shortText, bigText);
 
-        // 6. Natywny alarm zbliżania do stacji (działa przy zablokowanym ekranie i uśpionym WebView!)
+        // 6. Natywny alarm zbliżania do stacji z 3-krotnym gongiem PKP (działa przy zablokowanym ekranie i w tle!)
         double distBetween = distanceKm(segStart.lat, segStart.lng, segEnd.lat, segEnd.lng);
         double approachThresholdKm = Math.min(5.0, distBetween * 0.5);
 
@@ -481,7 +649,14 @@ public class AkbTrackingService extends Service {
             String alertKey = trainKey + "_" + segEnd.name.toUpperCase(Locale.ROOT).trim();
             if (!alertedStations.contains(alertKey)) {
                 alertedStations.add(alertKey);
-                postStationApproachAlertNotification(segEnd.name, segEndDist);
+                String alertTitle = "Zbliżasz się do stacji: " + segEnd.name;
+                String alertBody = String.format(
+                    plLocale,
+                    "Odległość: ~%.1f km (%s). Wygłoś komunikat pożegnalny.",
+                    segEndDist,
+                    trainLabel
+                );
+                postStationAlertNotification(this, alertTitle, alertBody, NOTIFICATION_ID_ALERT);
                 AkbBackgroundTrackingPlugin.emitStationAlertFromService(segEnd.name, segEndDist, alertKey);
             }
         } else if (segEndDist <= STATION_PROXIMITY_KM) {
@@ -499,55 +674,14 @@ public class AkbTrackingService extends Service {
         }
     }
 
+    private String buildTrackingTitle(String speedSuffix) {
+        return "Śledzenie: " + trainLabel + (speedSuffix != null ? speedSuffix : "");
+    }
+
     private String buildDefaultStatusText() {
         return alertsEnabled
-            ? "Śledzenie GPS aktywne w tle • Alarm stacyjny WŁ."
+            ? "Śledzenie GPS aktywne w tle • Alarm stacyjny 3x WŁ."
             : "Śledzenie GPS aktywne w tle";
-    }
-
-    private void ensureNotificationChannels() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
-
-        // 1. Cichy stały kanał usługi śledzenia GPS
-        NotificationChannel trackCh = new NotificationChannel(
-            CHANNEL_TRACKING_ID,
-            "Śledzenie trasy pociągu (GPS w tle)",
-            NotificationManager.IMPORTANCE_LOW
-        );
-        trackCh.setDescription("Utrzymuje aktywne śledzenie GPS i alarmy stacyjne przy zablokowanym ekranie.");
-        trackCh.setShowBadge(false);
-        trackCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        nm.createNotificationChannel(trackCh);
-
-        // 2. Głośny kanał alarmu zbliżania do stacji
-        NotificationChannel alertCh = new NotificationChannel(
-            CHANNEL_ALERT_ID,
-            "Alarmy zbliżania do stacji",
-            NotificationManager.IMPORTANCE_HIGH
-        );
-        alertCh.setDescription("Powiadomienia dźwiękowe i wibracyjne o zbliżaniu się pociągu do kolejnego postoju.");
-        alertCh.enableVibration(true);
-        alertCh.setVibrationPattern(new long[] { 0, 350, 150, 350, 150, 350 });
-        alertCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        Uri defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-        AudioAttributes attrs = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build();
-        alertCh.setSound(defaultSound, attrs);
-        nm.createNotificationChannel(alertCh);
-    }
-
-    private PendingIntent createOpenAppPendingIntent() {
-        Intent openIntent = new Intent(this, MainActivity.class);
-        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags |= PendingIntent.FLAG_IMMUTABLE;
-        }
-        return PendingIntent.getActivity(this, 1001, openIntent, flags);
     }
 
     private PendingIntent createStopTrackingPendingIntent() {
@@ -560,59 +694,34 @@ public class AkbTrackingService extends Service {
         return PendingIntent.getService(this, 1002, stopIntent, flags);
     }
 
-    private Notification buildTrackingNotification(String bodyText) {
-        lastNotifBody = bodyText;
-        String title = "Śledzenie: " + trainLabel;
+    private Notification buildTrackingNotification(String title, String shortText, String bigText) {
+        lastNotifSignature = title + "|" + bigText;
         return new NotificationCompat.Builder(this, CHANNEL_TRACKING_ID)
             .setSmallIcon(R.drawable.ic_stat_akb)
             .setColor(Color.parseColor("#38bdf8"))
             .setContentTitle(title)
-            .setContentText(bodyText)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setContentText(shortText)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentIntent(createOpenAppPendingIntent())
+            .setContentIntent(createOpenAppPendingIntent(this))
             .addAction(0, "Zatrzymaj", createStopTrackingPendingIntent())
             .build();
     }
 
-    private void updateTrackingNotification(String bodyText) {
-        if (bodyText == null || bodyText.equals(lastNotifBody)) return;
+    private void updateTrackingNotification(String title, String shortText, String bigText) {
+        if (bigText == null) return;
+        String sig = title + "|" + bigText;
+        if (sig.equals(lastNotifSignature)) return;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(NOTIFICATION_ID_TRACKING, buildTrackingNotification(bodyText));
+            nm.notify(NOTIFICATION_ID_TRACKING, buildTrackingNotification(title, shortText, bigText));
         }
-    }
-
-    private void postStationApproachAlertNotification(String stationName, double distanceKm) {
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
-        String title = "Zbliżasz się do stacji: " + stationName;
-        String body = String.format(
-            Locale.forLanguageTag("pl"),
-            "Odległość: ~%.1f km (%s). Przygotuj się do postoju.",
-            distanceKm,
-            trainLabel
-        );
-        Notification notif = new NotificationCompat.Builder(this, CHANNEL_ALERT_ID)
-            .setSmallIcon(R.drawable.ic_stat_akb)
-            .setColor(Color.parseColor("#10b981"))
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setVibrate(new long[] { 0, 350, 150, 350, 150, 350 })
-            .setAutoCancel(true)
-            .setContentIntent(createOpenAppPendingIntent())
-            .build();
-        nm.notify(NOTIFICATION_ID_ALERT, notif);
     }
 
     private void cancelStationAlertNotification() {

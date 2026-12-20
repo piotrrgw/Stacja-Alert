@@ -31,7 +31,8 @@
     },
     "LocalNotifications": {
       "smallIcon": "ic_stat_akb",
-      "iconColor": "#38bdf8"
+      "iconColor": "#38bdf8",
+      "sound": "akb_ding_dong_3x.wav"
     }
   }
 }

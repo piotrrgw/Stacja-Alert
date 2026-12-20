@@ -3,16 +3,15 @@
 // Zapewnia natywną integrację aplikacji klienckiej Asystent Kas Biletowych:
 // - natywny przycisk Wstecz (modale -> podstrony -> podwójny wstecz do wyjścia),
 // - otwieranie linków zewnętrznych w Chrome Custom Tabs (@capacitor/browser),
-// - uprawnienia runtime GPS (@capacitor/geolocation),
-// - natywną usługę pierwszoplanową GPS i alarmy stacyjne w tle (AkbBackgroundTracking),
-// - natywne powiadomienia systemowe alarmu stacyjnego (@capacitor/local-notifications),
+// - trwałą weryfikację uprawnień GPS oraz natywny odczyt LocationManager (bez gubienia zgody po history.html),
+// - natywną usługę pierwszoplanową GPS (najwyższy priorytet, ekran blokady) i 3-krotny gong ding-dong w tle,
 // - przycisk wyjątku optymalizacji baterii w menu bocznym,
 // - synchronizację koloru paska stanu (@capacitor/status-bar / SystemBars),
 // - poprawne udostępnianie produkcyjnych linków (zamiast https://localhost).
 // =============================================================================
 
 const PRODUCTION_WEB_ORIGIN = 'https://asystent-kas-biletowych.web.app';
-const STATION_ALERT_CHANNEL_ID = 'akb_station_alerts_v1';
+const STATION_ALERT_CHANNEL_ID = 'akb_station_alerts_v2';
 
 function detectNativeCapacitor() {
     try {
@@ -131,6 +130,19 @@ export async function syncStatusBarTheme(theme) {
 
 export async function ensureLocationPermission() {
     if (!IS_NATIVE) return true;
+
+    // 1. Najpierw bezpośrednie sprawdzenie uprawnień w systemie Android (niezawodne po powrocie z history.html)
+    const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+    if (bgPlugin && typeof bgPlugin.checkLocationPermission === 'function') {
+        try {
+            const nativePerm = await bgPlugin.checkLocationPermission();
+            if (nativePerm && nativePerm.granted) {
+                return true;
+            }
+        } catch (e) {}
+    }
+
+    // 2. Jeśli system Android nie ma jeszcze nadanej zgody, poproś przez @capacitor/geolocation
     const geo = getCapPlugin('Geolocation');
     if (!geo) return true;
     try {
@@ -143,6 +155,49 @@ export async function ensureLocationPermission() {
     } catch (err) {
         console.warn('[AkbNative] Błąd pytania o uprawnienie GPS:', err);
         return true;
+    }
+}
+
+export async function getNativeCurrentPosition(options) {
+    if (!IS_NATIVE) return null;
+    const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+    if (!bgPlugin || typeof bgPlugin.getCurrentPosition !== 'function') return null;
+    try {
+        const opts = options || {};
+        const res = await bgPlugin.getCurrentPosition({
+            enableHighAccuracy: opts.enableHighAccuracy !== false,
+            timeoutMs: typeof opts.timeoutMs === 'number' ? opts.timeoutMs : 9000,
+            maximumAgeMs: typeof opts.maximumAgeMs === 'number' ? opts.maximumAgeMs : 15000
+        });
+        if (!res || !res.ok || typeof res.latitude !== 'number' || typeof res.longitude !== 'number') {
+            return null;
+        }
+        return {
+            coords: {
+                latitude: res.latitude,
+                longitude: res.longitude,
+                accuracy: typeof res.accuracy === 'number' ? res.accuracy : 25,
+                speed: typeof res.speed === 'number' ? res.speed : null,
+                heading: typeof res.heading === 'number' ? res.heading : null
+            },
+            timestamp: typeof res.timestamp === 'number' ? res.timestamp : Date.now(),
+            isAccurate: Boolean(res.isAccurate)
+        };
+    } catch (err) {
+        console.warn('[AkbNative] Błąd getNativeCurrentPosition:', err);
+        return null;
+    }
+}
+
+export async function getTrackingState() {
+    if (!IS_NATIVE) return { running: false };
+    const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+    if (!bgPlugin || typeof bgPlugin.getStatus !== 'function') return { running: false };
+    try {
+        const st = await bgPlugin.getStatus();
+        return st || { running: false };
+    } catch (err) {
+        return { running: false };
     }
 }
 
@@ -168,12 +223,12 @@ async function ensureStationAlertChannel(localNotif) {
     try {
         await localNotif.createChannel({
             id: STATION_ALERT_CHANNEL_ID,
-            name: 'Alarmy zbliżania do stacji',
-            description: 'Powiadomienia o zbliżaniu się pociągu do kolejnego postoju handlowego.',
-            importance: 4,
+            name: 'Alarmy zbliżania do stacji (Ding-Dong 3x)',
+            description: 'Głośne powiadomienia z 3-krotnym gongiem kolejowym o zbliżaniu się pociągu do postoju.',
+            importance: 5,
             visibility: 1,
             vibration: true,
-            sound: 'default'
+            sound: 'akb_ding_dong_3x'
         });
         _stationChannelReady = true;
     } catch (e) {}
@@ -181,11 +236,27 @@ async function ensureStationAlertChannel(localNotif) {
 
 export async function showStationNotification(title, body, numericId) {
     if (!IS_NATIVE) return false;
-    const localNotif = getCapPlugin('LocalNotifications');
-    if (!localNotif || typeof localNotif.schedule !== 'function') return false;
     try {
         const granted = await requestNotificationPermission();
         if (!granted) return false;
+
+        // 1. Priorytetowo użyj natywnego kanału AkbTrackingService (akb_station_alerts_v2 + 3x ding-dong WAV + PRIORITY_MAX)
+        const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+        if (bgPlugin && typeof bgPlugin.postStationAlert === 'function') {
+            const safeId = (typeof numericId === 'number' && !isNaN(numericId))
+                ? (Math.abs(Math.floor(numericId)) % 2147483000) + 1
+                : 42002;
+            const res = await bgPlugin.postStationAlert({
+                title: String(title || 'Asystent Kas Biletowych'),
+                body: String(body || ''),
+                numericId: safeId
+            });
+            if (res && res.posted) return true;
+        }
+
+        // 2. Fallback: @capacitor/local-notifications na tym samym kanale z dźwiękiem akb_ding_dong_3x
+        const localNotif = getCapPlugin('LocalNotifications');
+        if (!localNotif || typeof localNotif.schedule !== 'function') return false;
         await ensureStationAlertChannel(localNotif);
         const safeId = (typeof numericId === 'number' && !isNaN(numericId))
             ? (Math.abs(Math.floor(numericId)) % 2147483000) + 1
@@ -196,6 +267,7 @@ export async function showStationNotification(title, body, numericId) {
                 title: String(title || 'Asystent Kas Biletowych'),
                 body: String(body || ''),
                 channelId: STATION_ALERT_CHANNEL_ID,
+                sound: 'akb_ding_dong_3x',
                 autoCancel: true
             }]
         });
@@ -206,7 +278,7 @@ export async function showStationNotification(title, body, numericId) {
     }
 }
 
-export function setBackgroundTrackingCallbacks(cbs) {
+export async function setBackgroundTrackingCallbacks(cbs) {
     if (!cbs || typeof cbs !== 'object') return;
     _bgTrackingCallbacks = {
         onLocation: typeof cbs.onLocation === 'function' ? cbs.onLocation : null,
@@ -218,6 +290,10 @@ export function setBackgroundTrackingCallbacks(cbs) {
     if (!bgPlugin || typeof bgPlugin.addListener !== 'function') return;
     _bgTrackingListenersBound = true;
     try {
+        // Wyczyść ewentualne stare uchwyty z poprzedniego dokumentu (np. sprzed przejścia do history.html)
+        if (typeof bgPlugin.removeAllListeners === 'function') {
+            try { await bgPlugin.removeAllListeners(); } catch (e) {}
+        }
         bgPlugin.addListener('locationUpdate', function(data) {
             if (_bgTrackingCallbacks.onLocation) _bgTrackingCallbacks.onLocation(data);
         });
@@ -228,6 +304,7 @@ export function setBackgroundTrackingCallbacks(cbs) {
             if (_bgTrackingCallbacks.onStopped) _bgTrackingCallbacks.onStopped(data);
         });
     } catch (err) {
+        _bgTrackingListenersBound = false;
         console.warn('[AkbNative] Błąd rejestracji nasłuchu AkbBackgroundTracking:', err);
     }
 }
@@ -549,6 +626,8 @@ const nativeApi = {
     openExternalUrl: openExternalUrl,
     syncStatusBarTheme: syncStatusBarTheme,
     ensureLocationPermission: ensureLocationPermission,
+    getNativeCurrentPosition: getNativeCurrentPosition,
+    getTrackingState: getTrackingState,
     requestNotificationPermission: requestNotificationPermission,
     showStationNotification: showStationNotification,
     setBackgroundTrackingCallbacks: setBackgroundTrackingCallbacks,

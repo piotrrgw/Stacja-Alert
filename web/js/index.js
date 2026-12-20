@@ -1454,15 +1454,18 @@ function getSilentWavDataUri() {
 function getStationChimeWavDataUri() {
     if (window._akbChimeDataUri) return window._akbChimeDataUri;
     const sampleRate = 22050;
-    const totalDuration = 1.72;
+    const totalDuration = 2.58;
     const numSamples = Math.ceil(sampleRate * totalDuration);
     const floatBuf = new Float32Array(numSamples);
 
+    // 3 pełne cykle gongu kolejowego PKP (Bim 698.46 Hz -> Bam 880.00 Hz x3)
     const tones = [
         { freq: 698.46, start: 0.00, duration: 0.40, peak: 0.95 },
         { freq: 880.00, start: 0.30, duration: 0.48, peak: 1.00 },
         { freq: 698.46, start: 0.82, duration: 0.40, peak: 0.95 },
-        { freq: 880.00, start: 1.12, duration: 0.55, peak: 1.00 }
+        { freq: 880.00, start: 1.12, duration: 0.48, peak: 1.00 },
+        { freq: 698.46, start: 1.64, duration: 0.40, peak: 0.95 },
+        { freq: 880.00, start: 1.94, duration: 0.58, peak: 1.00 }
     ];
 
     const twoPi = 2 * Math.PI;
@@ -1508,7 +1511,7 @@ function restoreDefaultAudioSessionSoon() {
         if (typeof navigator !== 'undefined' && navigator.audioSession) {
             try { navigator.audioSession.type = 'auto'; } catch (e) {}
         }
-    }, 1900);
+    }, 2750);
 }
 
 function ensureStationChimeAudioEl() {
@@ -1906,13 +1909,17 @@ function playStationChimeWebAudioFallback() {
                 osc.stop(now + startOffset + duration + 0.05);
             };
 
-            // Cykl 1: Bim (698.46 Hz) -> Bam (880.00 Hz) - Pełna głośność 100%
+            // Cykl 1: Bim (698.46 Hz) -> Bam (880.00 Hz)
             playTone(698.46, 0.00, 0.40, 0.95);
             playTone(880.00, 0.30, 0.48, 1.00);
 
             // Cykl 2: Bim (698.46 Hz) -> Bam (880.00 Hz)
             playTone(698.46, 0.82, 0.40, 0.95);
-            playTone(880.00, 1.12, 0.55, 1.00);
+            playTone(880.00, 1.12, 0.48, 1.00);
+
+            // Cykl 3: Bim (698.46 Hz) -> Bam (880.00 Hz)
+            playTone(698.46, 1.64, 0.40, 0.95);
+            playTone(880.00, 1.94, 0.58, 1.00);
         };
 
         // Obsługa zarówno 'suspended', jak i specyficznego dla iOS WebKit stanu 'interrupted' z oczekiwaniem na Promise
@@ -1988,12 +1995,15 @@ window.updateStationApproachToast = (stationName, distanceKm) => {
 };
 
 function presentStationApproachAlertEffects(stationName, distanceKm, alertKey, isTest = false) {
-    // 1. Akustyczny podwójny gong stacyjny (Bim-Bam Bim-Bam)
-    window.playStationChime();
+    const isNative = Boolean(window.AkbNative && window.AkbNative.isNative);
 
-    // 2. Zsynchronizowana wibracja urządzenia (zgodna z 2 cyklami gongu)
-    if ('vibrate' in navigator) {
-        try { navigator.vibrate([200, 100, 200, 350, 200, 100, 200]); } catch (e) {}
+    // 1. W przeglądarce odtwarzamy gong z JS + wibrację; w natywnej APK dźwięk 3x ding-dong i wibrację
+    //    realizuje natywne powiadomienie Androida (z automatycznym fallbackiem do JS przy braku zgody na powiadomienia)
+    if (!isNative) {
+        window.playStationChime();
+        if ('vibrate' in navigator) {
+            try { navigator.vibrate([200, 100, 200, 350, 200, 100, 200, 350, 200, 100, 200]); } catch (e) {}
+        }
     }
 
     // 3. Pływający baner wizualny (nie znika automatycznie – odlicza na bieżąco kilometry!)
@@ -2037,8 +2047,17 @@ function presentStationApproachAlertEffects(stationName, distanceKm, alertKey, i
         ? ('Symulacja zbliżania (' + distanceKm.toFixed(1) + ' km) — dźwięk i powiadomienie działają prawidłowo.')
         : ('Pozostało ok. ' + distanceKm.toFixed(1) + ' km. Wygłoś komunikat pożegnalny.');
 
-    if (window.AkbNative && window.AkbNative.isNative) {
-        window.AkbNative.showStationNotification(notifTitle, notifBody);
+    if (isNative) {
+        Promise.resolve(window.AkbNative.showStationNotification(notifTitle, notifBody)).then((posted) => {
+            if (!posted) {
+                window.playStationChime();
+                if ('vibrate' in navigator) {
+                    try { navigator.vibrate([200, 100, 200, 350, 200, 100, 200, 350, 200, 100, 200]); } catch (e) {}
+                }
+            }
+        }).catch(() => {
+            window.playStationChime();
+        });
     } else if ('Notification' in window && Notification.permission === 'granted') {
         const notifOptions = {
             body: notifBody,
@@ -2113,6 +2132,7 @@ window.triggerStationApproachAlert = (stationName, distanceKm) => {
 
 window.stopTrainTracking = () => {
     window.activeTrackingMode = null;
+    try { sessionStorage.removeItem('AKB_NATIVE_GPS_ACTIVE'); } catch (e) {}
     window.releaseWakeLock();
     if (window.AkbNative && window.AkbNative.isNative && typeof window.AkbNative.stopBackgroundTracking === 'function') {
         window.AkbNative.stopBackgroundTracking();
@@ -4259,7 +4279,9 @@ window.expireAbandonedSearches = (options = {}) => {
     }
 
     if (target === 'all' || target === 'train') {
-        const isLiveDutyTracking = (window.activeTrackingMode === 'gps' || window.activeTrackingMode === 'time');
+        let nativeGpsPersisted = false;
+        try { nativeGpsPersisted = sessionStorage.getItem('AKB_NATIVE_GPS_ACTIVE') === '1'; } catch (e) {}
+        const isLiveDutyTracking = (window.activeTrackingMode === 'gps' || window.activeTrackingMode === 'time' || nativeGpsPersisted);
         if (isLiveDutyTracking) {
             // Aktywne śledzenie pociągu podczas służby podtrzymuje sesję — zegar bezczynności rusza dopiero po zatrzymaniu
             window.touchSearchActivity('train');
@@ -6485,6 +6507,8 @@ window.handlePwaWakeUp = function(reason) {
     if (window.activeTrackingMode === 'gps' && document.querySelector('.train-route-table')) {
         if (typeof window.requestWakeLock === 'function') window.requestWakeLock();
         if (typeof window.locateTrainByGPS === 'function') window.locateTrainByGPS(true);
+    } else if (document.querySelector('.train-route-table') && typeof window.resumeNativeTrackingIfActive === 'function') {
+        window.resumeNativeTrackingIfActive();
     }
 
     if (currentMode === 'station' && document.getElementById('mainStatusBox')?.style.display === 'block') {
@@ -7727,6 +7751,40 @@ window.szukajPoGPS = async function() {
         listContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
+    // Strategia dwupoziomowa: w APK natywny LocationManager (odporny na utratę zgody WebView po history.html),
+    // w przeglądarce navigator.geolocation
+    if (window.AkbNative && window.AkbNative.isNative && typeof window.AkbNative.getNativeCurrentPosition === 'function') {
+        try {
+            const nativeHigh = await window.AkbNative.getNativeCurrentPosition({
+                enableHighAccuracy: true,
+                timeoutMs: 10000,
+                maximumAgeMs: 25000
+            });
+            if (nativeHigh) {
+                await handlePosition(nativeHigh, nativeHigh.isAccurate);
+                return;
+            }
+            if (btn) btn.innerHTML = '\x3Cspan class="material-symbols-outlined spin"\x3Esync\x3C/span\x3E Lokalizacja przybliżona (sieć)...';
+            const nativeLow = await window.AkbNative.getNativeCurrentPosition({
+                enableHighAccuracy: false,
+                timeoutMs: 10000,
+                maximumAgeMs: 120000
+            });
+            if (nativeLow) {
+                await handlePosition(nativeLow, false);
+                return;
+            }
+            alert("Nie udało się pobrać Twojej lokalizacji. Sprawdź, czy GPS w telefonie jest włączony (Lokalizacja) i spróbuj podejść bliżej okna.");
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = oldText;
+            }
+            return;
+        } catch (nativeGpsErr) {
+            console.warn("Błąd natywnego GPS w szukajPoGPS, fallback do WebView:", nativeGpsErr);
+        }
+    }
+
     // Strategia dwupoziomowa: 1. Dokładny satelitarny GPS, 2. Fallback na lokalizację przybliżoną (GSM/Wi-Fi)
     navigator.geolocation.getCurrentPosition(
         (pos) => handlePosition(pos, true),
@@ -8816,6 +8874,12 @@ function generujWidokTrasy(pociag, swieto, day, listContainer, mainBox, bestMatc
             }
             window.odswiezOpoznieniePociagu(pociag.numer, false, pociag.nazwa || '', opDate);
         }
+    }
+
+    // Jeśli w natywnej APK usługa śledzenia GPS nadal działa w tle (np. po powrocie z history.html),
+    // natychmiast przywróć aktywny stan GPS i wskaźnik na trasie bez ponownego pytania o uprawnienia.
+    if (typeof window.resumeNativeTrackingIfActive === 'function') {
+        window.resumeNativeTrackingIfActive();
     }
 }
 
@@ -11688,8 +11752,141 @@ window.locateTrainByGPS = async (silent = false) => {
         if (!silent && btn) btn.innerHTML = '\x3Cspan class="material-symbols-outlined"\x3Emy_location\x3C/span\x3E';
     };
 
-    // 1. Natychmiastowy odczyt GPS z wymuszeniem braku cache (maximumAge: 0)
+    // 1. W natywnej APK (Android) priorytetowo uruchamiamy usługę pierwszoplanową AkbTrackingService
+    //    oraz natywny LocationManager (eliminuje utratę uprawnień WebView po powrocie z history.html).
     let hasCentered = silent;
+    if (window.AkbNative && window.AkbNative.isNative && typeof window.AkbNative.startBackgroundTracking === 'function') {
+        try {
+            try { sessionStorage.setItem('AKB_NATIVE_GPS_ACTIVE', '1'); } catch (e) {}
+
+            const nativeStops = [];
+            for (let i = 0; i < rows.length; i++) {
+                const row = rows[i];
+                if (row.classList.contains('border-crossing-row')) continue;
+                const cell = row.querySelector('td:first-child');
+                if (!cell) continue;
+                const clickable = cell.querySelector('.station-clickable');
+                const stName = (clickable ? clickable.innerText : cell.innerText).trim().toUpperCase();
+                const stObj = stationsList.find(s => s && s.stacja && s.stacja.toUpperCase() === stName);
+                if (!stObj) continue;
+                let stLat = null;
+                let stLng = null;
+                if (stObj.lokalizacja_gps) {
+                    stLat = stObj.lokalizacja_gps.latitude !== undefined ? stObj.lokalizacja_gps.latitude : stObj.lokalizacja_gps._lat;
+                    stLng = stObj.lokalizacja_gps.longitude !== undefined ? stObj.lokalizacja_gps.longitude : stObj.lokalizacja_gps._long;
+                } else if (stObj.lat !== undefined && stObj.lng !== undefined) {
+                    stLat = stObj.lat;
+                    stLng = stObj.lng;
+                }
+                if (typeof stLat === 'number' && typeof stLng === 'number' && !isNaN(stLat) && !isNaN(stLng)) {
+                    nativeStops.push({ name: stName, lat: stLat, lng: stLng });
+                }
+            }
+
+            const titleEl = document.querySelector('.sticky-train-title-text') || document.querySelector('.train-main-title-text');
+            const trainKey = String(window._currentActiveTrainNumber || window.lastSearchedTrainNum || 'TRAIN').trim();
+            const trainLabel = (titleEl && titleEl.innerText && titleEl.innerText.trim())
+                ? titleEl.innerText.trim()
+                : ('Pociąg ' + trainKey);
+
+            if (typeof window.AkbNative.setBackgroundTrackingCallbacks === 'function') {
+                await window.AkbNative.setBackgroundTrackingCallbacks({
+                    onLocation: function(data) {
+                        if (window.activeTrackingMode !== 'gps' || !document.querySelector('.train-route-table')) return;
+                        if (!data || typeof data.latitude !== 'number' || typeof data.longitude !== 'number') return;
+                        if (typeof window.touchSearchActivity === 'function') window.touchSearchActivity('train');
+                        const syntheticPos = {
+                            coords: {
+                                latitude: data.latitude,
+                                longitude: data.longitude,
+                                accuracy: typeof data.accuracy === 'number' ? data.accuracy : 25,
+                                speed: typeof data.speed === 'number' ? data.speed : null,
+                                heading: typeof data.heading === 'number' ? data.heading : null
+                            },
+                            timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now()
+                        };
+                        processPosition(syntheticPos, Boolean(data.isAccurate), !hasCentered);
+                        hasCentered = true;
+                        if (!silent && btn) btn.innerHTML = '\x3Cspan class="material-symbols-outlined"\x3Emy_location\x3C/span\x3E';
+                    },
+                    onStationAlert: function(data) {
+                        if (!data || !data.stationName) return;
+                        if (data.alertKey && window._stationApproachAlertsFired) {
+                            window._stationApproachAlertsFired.add(String(data.alertKey));
+                        }
+                        if (typeof window.showStationApproachToast === 'function') {
+                            window.showStationApproachToast(data.stationName, typeof data.distanceKm === 'number' ? data.distanceKm : 4.0);
+                        }
+                        // Natywne powiadomienie z AkbTrackingService odtwarza już 3x ding-dong (brak podwójnego echa z JS)
+                    },
+                    onStopped: function() {
+                        try { sessionStorage.removeItem('AKB_NATIVE_GPS_ACTIVE'); } catch (e) {}
+                        if (window.activeTrackingMode === 'gps') {
+                            window.stopTrainTracking();
+                        }
+                    }
+                });
+            }
+
+            const started = await window.AkbNative.startBackgroundTracking({
+                trainLabel: trainLabel,
+                trainKey: trainKey,
+                stops: nativeStops,
+                alertsEnabled: window.isStationApproachAlertsEnabled()
+            });
+
+            if (started) {
+                // Natychmiastowy odczyt początkowy przez natywny LocationManager (bez czekania na kolejny cykl GPS)
+                if (typeof window.AkbNative.getNativeCurrentPosition === 'function') {
+                    window.AkbNative.getNativeCurrentPosition({
+                        enableHighAccuracy: true,
+                        timeoutMs: 9000,
+                        maximumAgeMs: 20000
+                    }).then((nativePos) => {
+                        if (window.activeTrackingMode !== 'gps' || !document.querySelector('.train-route-table')) return;
+                        if (nativePos) {
+                            processPosition(nativePos, nativePos.isAccurate, !hasCentered);
+                            hasCentered = true;
+                            if (!silent && btn) btn.innerHTML = '\x3Cspan class="material-symbols-outlined"\x3Emy_location\x3C/span\x3E';
+                            return;
+                        }
+                        return window.AkbNative.getNativeCurrentPosition({
+                            enableHighAccuracy: false,
+                            timeoutMs: 8000,
+                            maximumAgeMs: 90000
+                        }).then((fallbackPos) => {
+                            if (window.activeTrackingMode !== 'gps' || !document.querySelector('.train-route-table')) return;
+                            if (fallbackPos) {
+                                processPosition(fallbackPos, false, !hasCentered);
+                                hasCentered = true;
+                            } else if (!silent && !hasCentered) {
+                                alert("Błąd lokalizacji: Nie udało się jeszcze ustalić pozycji GPS ani sieciowej. Usługa śledzenia pracuje nadal w tle — spróbuj podejść bliżej okna pociągu.");
+                            }
+                            if (!silent && btn) btn.innerHTML = '\x3Cspan class="material-symbols-outlined"\x3Emy_location\x3C/span\x3E';
+                        });
+                    }).catch(() => {
+                        if (!silent && btn) btn.innerHTML = '\x3Cspan class="material-symbols-outlined"\x3Emy_location\x3C/span\x3E';
+                    });
+                } else if (!silent && btn) {
+                    btn.innerHTML = '\x3Cspan class="material-symbols-outlined"\x3Emy_location\x3C/span\x3E';
+                }
+
+                if (!silent && !localStorage.getItem('AKB_APK_BATTERY_HINT_SHOWN') && typeof window.AkbNative.isIgnoringBatteryOptimizations === 'function') {
+                    window.AkbNative.isIgnoringBatteryOptimizations().then((ignoring) => {
+                        if (!ignoring) {
+                            localStorage.setItem('AKB_APK_BATTERY_HINT_SHOWN', '1');
+                            window.AkbNative.showToast('Wskazówka: w Menu możesz wyłączyć ograniczenia baterii dla pewnego GPS w tle.', 4200);
+                        }
+                    }).catch(() => {});
+                }
+                return;
+            }
+        } catch (nativeTrackErr) {
+            console.warn('[AKB] Błąd uruchamiania natywnego śledzenia w tle, przełączam na fallback WebView:', nativeTrackErr);
+        }
+    }
+
+    // 2. Fallback WebView / PWA: natychmiastowy odczyt GPS + watchPosition + interwał 8s
     navigator.geolocation.getCurrentPosition(
         (pos) => {
             processPosition(pos, true, !hasCentered);
@@ -11716,7 +11913,6 @@ window.locateTrainByGPS = async (silent = false) => {
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 } 
     );
 
-    // 2. Ciągłe śledzenie w czasie rzeczywistym przez watchPosition (kluczowe dla PWA w jadącym pociągu)
     if (window._trainGpsWatchId !== null && window._trainGpsWatchId !== undefined) {
         try { navigator.geolocation.clearWatch(window._trainGpsWatchId); } catch (e) {}
         window._trainGpsWatchId = null;
@@ -11735,7 +11931,6 @@ window.locateTrainByGPS = async (silent = false) => {
         console.warn("Błąd uruchomienia watchPosition:", e);
     }
 
-    // 3. Dodatkowy interwał sondujący co 8s zabezpieczający PWA przed uśpieniem wątku lokalizacji
     if (window._trainGpsPollInterval) clearInterval(window._trainGpsPollInterval);
     window._trainGpsPollInterval = setInterval(() => {
         if (window.activeTrackingMode === 'gps' && document.querySelector('.train-route-table')) {
@@ -11749,95 +11944,32 @@ window.locateTrainByGPS = async (silent = false) => {
             window._trainGpsPollInterval = null;
         }
     }, 8000);
+};
 
-    // 4. Natywna usługa pierwszoplanowa Androida (Foreground Service GPS + alarm w tle przy zgaszonym ekranie)
-    if (window.AkbNative && window.AkbNative.isNative && typeof window.AkbNative.startBackgroundTracking === 'function') {
-        try {
-            const nativeStops = [];
-            for (let i = 0; i < rows.length; i++) {
-                const row = rows[i];
-                if (row.classList.contains('border-crossing-row')) continue;
-                const cell = row.querySelector('td:first-child');
-                if (!cell) continue;
-                const clickable = cell.querySelector('.station-clickable');
-                const stName = (clickable ? clickable.innerText : cell.innerText).trim().toUpperCase();
-                const stObj = stationsList.find(s => s && s.stacja && s.stacja.toUpperCase() === stName);
-                if (!stObj) continue;
-                let stLat = null;
-                let stLng = null;
-                if (stObj.lokalizacja_gps) {
-                    stLat = stObj.lokalizacja_gps.latitude !== undefined ? stObj.lokalizacja_gps.latitude : stObj.lokalizacja_gps._lat;
-                    stLng = stObj.lokalizacja_gps.longitude !== undefined ? stObj.lokalizacja_gps.longitude : stObj.lokalizacja_gps._long;
-                } else if (stObj.lat !== undefined && stObj.lng !== undefined) {
-                    stLat = stObj.lat;
-                    stLng = stObj.lng;
-                }
-                if (typeof stLat === 'number' && typeof stLng === 'number' && !isNaN(stLat) && !isNaN(stLng)) {
-                    nativeStops.push({ name: stName, lat: stLat, lng: stLng });
-                }
-            }
-
-            const titleEl = document.querySelector('.sticky-train-title-text');
-            const trainKey = String(window._currentActiveTrainNumber || window.lastSearchedTrainNum || 'TRAIN').trim();
-            const trainLabel = (titleEl && titleEl.innerText && titleEl.innerText.trim())
-                ? titleEl.innerText.trim()
-                : ('Pociąg ' + trainKey);
-
-            if (typeof window.AkbNative.setBackgroundTrackingCallbacks === 'function') {
-                window.AkbNative.setBackgroundTrackingCallbacks({
-                    onLocation: function(data) {
-                        if (window.activeTrackingMode !== 'gps' || !document.querySelector('.train-route-table')) return;
-                        if (!data || typeof data.latitude !== 'number' || typeof data.longitude !== 'number') return;
-                        const syntheticPos = {
-                            coords: {
-                                latitude: data.latitude,
-                                longitude: data.longitude,
-                                accuracy: typeof data.accuracy === 'number' ? data.accuracy : 25,
-                                speed: typeof data.speed === 'number' ? data.speed : null,
-                                heading: typeof data.heading === 'number' ? data.heading : null
-                            },
-                            timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now()
-                        };
-                        processPosition(syntheticPos, Boolean(data.isAccurate), false);
-                    },
-                    onStationAlert: function(data) {
-                        if (!data || !data.stationName) return;
-                        if (data.alertKey && window._stationApproachAlertsFired) {
-                            window._stationApproachAlertsFired.add(String(data.alertKey));
-                        }
-                        if (typeof window.showStationApproachToast === 'function') {
-                            window.showStationApproachToast(data.stationName, typeof data.distanceKm === 'number' ? data.distanceKm : 4.0);
-                        }
-                        if (!document.hidden && typeof window.playStationChime === 'function') {
-                            window.playStationChime();
-                        }
-                    },
-                    onStopped: function() {
-                        if (window.activeTrackingMode === 'gps') {
-                            window.stopTrainTracking();
-                        }
-                    }
-                });
-            }
-
-            window.AkbNative.startBackgroundTracking({
-                trainLabel: trainLabel,
-                trainKey: trainKey,
-                stops: nativeStops,
-                alertsEnabled: window.isStationApproachAlertsEnabled()
-            });
-
-            if (!silent && !localStorage.getItem('AKB_APK_BATTERY_HINT_SHOWN') && typeof window.AkbNative.isIgnoringBatteryOptimizations === 'function') {
-                window.AkbNative.isIgnoringBatteryOptimizations().then((ignoring) => {
-                    if (!ignoring) {
-                        localStorage.setItem('AKB_APK_BATTERY_HINT_SHOWN', '1');
-                        window.AkbNative.showToast('Wskazówka: w Menu możesz wyłączyć ograniczenia baterii dla pewnego GPS w tle.', 4200);
-                    }
-                }).catch(() => {});
-            }
-        } catch (nativeTrackErr) {
-            console.warn('[AKB] Błąd uruchamiania natywnego śledzenia w tle:', nativeTrackErr);
+window.resumeNativeTrackingIfActive = async () => {
+    if (!window.AkbNative || !window.AkbNative.isNative || typeof window.AkbNative.getTrackingState !== 'function') return;
+    if (window.activeTrackingMode === 'gps') return;
+    if (!document.querySelector('.train-route-table')) return;
+    if (window._resumingNativeTracking) return;
+    window._resumingNativeTracking = true;
+    try {
+        const st = await window.AkbNative.getTrackingState();
+        if (!st || !st.running) {
+            try { sessionStorage.removeItem('AKB_NATIVE_GPS_ACTIVE'); } catch (e) {}
+            return;
         }
+        const currentTrainKey = String(window._currentActiveTrainNumber || window.lastSearchedTrainNum || '').trim();
+        const activeServiceKey = String(st.trainKey || '').trim();
+        if (activeServiceKey && currentTrainKey && activeServiceKey !== currentTrainKey) {
+            return;
+        }
+        if (window.activeTrackingMode !== 'gps' && document.querySelector('.train-route-table')) {
+            await window.locateTrainByGPS(true);
+        }
+    } catch (err) {
+        console.warn('[AKB] Błąd przywracania natywnego śledzenia GPS:', err);
+    } finally {
+        window._resumingNativeTracking = false;
     }
 };
 

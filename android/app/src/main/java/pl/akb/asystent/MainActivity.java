@@ -1,9 +1,13 @@
 package pl.akb.asystent;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.webkit.GeolocationPermissions;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -13,6 +17,7 @@ public class MainActivity extends BridgeActivity {
         // Rejestracja lokalnego natywnego pluginu przed inicjalizacją mostka Capacitora
         registerPlugin(AkbBackgroundTrackingPlugin.class);
         super.onCreate(savedInstanceState);
+        AkbTrackingService.ensureChannels(this);
         configureAkbWebView();
     }
 
@@ -22,7 +27,25 @@ public class MainActivity extends BridgeActivity {
         configureAkbWebView();
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        syncWebViewGeolocationGrant();
+    }
+
+    private void syncWebViewGeolocationGrant() {
+        boolean hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (hasFine || hasCoarse) {
+            try {
+                // Trwałe zezwolenie dla origin WebView (zapobiega utracie zgody GPS przy przejściu index.html <-> history.html)
+                GeolocationPermissions.getInstance().allow("https://localhost/");
+            } catch (Exception ignored) {}
+        }
+    }
+
     private void configureAkbWebView() {
+        syncWebViewGeolocationGrant();
         if (this.bridge == null) {
             return;
         }
