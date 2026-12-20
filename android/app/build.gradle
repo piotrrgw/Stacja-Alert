@@ -1,0 +1,113 @@
+apply plugin: 'com.android.application'
+
+def readEnvJsMeta = {
+    def ver = "1.0.0"
+    def buildNum = 1
+    def envFile = file("../../web/env.js")
+    if (envFile.exists()) {
+        def text = envFile.getText("UTF-8")
+        def mVer = (text =~ /APP_VERSION\s*=\s*["']([^"']+)["']/)
+        if (mVer.find()) {
+            ver = mVer.group(1).replaceFirst(/^[vV]/, "")
+        }
+        def mBuild = (text =~ /APP_BUILD\s*=\s*["']?(\d+)["']?/)
+        if (mBuild.find()) {
+            buildNum = Integer.parseInt(mBuild.group(1))
+        }
+    }
+    return [versionName: ver, versionCode: buildNum]
+}
+
+def loadSigningProps = {
+    def props = new Properties()
+    def propsFile = file("../signing.properties")
+    if (propsFile.exists()) {
+        propsFile.withInputStream { props.load(it) }
+    }
+    def storePath = System.getenv("AKB_KEYSTORE_PATH") ?: props.getProperty("storeFile")
+    def storePass = System.getenv("AKB_KEYSTORE_PASSWORD") ?: props.getProperty("storePassword")
+    def alias = System.getenv("AKB_KEY_ALIAS") ?: props.getProperty("keyAlias")
+    def keyPass = System.getenv("AKB_KEY_PASSWORD") ?: props.getProperty("keyPassword")
+    def resolvedFile = storePath ? file(storePath.startsWith("/") ? storePath : "../" + storePath) : null
+    def enabled = resolvedFile != null && resolvedFile.exists() && storePass && alias && keyPass
+    return [
+        enabled: enabled,
+        storeFile: resolvedFile,
+        storePassword: storePass,
+        keyAlias: alias,
+        keyPassword: keyPass
+    ]
+}
+
+def akbMeta = readEnvJsMeta()
+def akbSigning = loadSigningProps()
+
+android {
+    namespace = "pl.akb.asystent"
+    compileSdk = rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "pl.akb.asystent"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode akbMeta.versionCode
+        versionName akbMeta.versionName
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+
+    signingConfigs {
+        if (akbSigning.enabled) {
+            akbRelease {
+                storeFile akbSigning.storeFile
+                storePassword akbSigning.storePassword
+                keyAlias akbSigning.keyAlias
+                keyPassword akbSigning.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig akbSigning.enabled ? signingConfigs.akbRelease : signingConfigs.debug
+        }
+        debug {
+            signingConfig akbSigning.enabled ? signingConfigs.akbRelease : signingConfigs.debug
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

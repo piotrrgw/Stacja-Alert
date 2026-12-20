@@ -1,0 +1,33 @@
+# Zależności Node.js
+/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Artefakty budowania APK i pobrane paczki offline
+/vendor/
+/dist-web/
+/dist-apk/
+/android/app/src/main/assets/public/
+/android/local.properties
+/android/signing.properties
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/app/build/
+/android/capacitor-cordova-android-plugins/build/
+
+# Klucze podpisywania i sekrety (nigdy nie commitować!)
+*.keystore
+*.jks
+*.p12
+*.pem
+.env
+.env.*
+
+# Pliki systemowe / IDE / duplikaty chmurowe
+.DS_Store
+**/.DS_Store
+*.log
+.vscode/
+.idea/

@@ -1,0 +1,243 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Bajkowe zimowe tło kolejowe">
+  <defs>
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1530" stop-opacity="0"/>
+      <stop offset="55%" stop-color="#1e3a5f" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="hillFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#64748b" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#1e293b" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="hillMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#475569" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.86"/>
+    </linearGradient>
+    <linearGradient id="hillNear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#334155" stop-opacity="0.74"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.94"/>
+    </linearGradient>
+    <linearGradient id="snowCap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#cbd5e1" stop-opacity="0.16"/>
+    </linearGradient>
+    <radialGradient id="warmGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fde68a" stop-opacity="0.9"/>
+      <stop offset="40%" stop-color="#f59e0b" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#93c5fd" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#93c5fd" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="trainBody" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e2e8f0"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+    <linearGradient id="headlight" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#fef08a" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Repeating viaduct arch bay (106px wide) -->
+    <g id="archBay">
+      <path d="M0,0 L106,0 L106,138 L78,138 L78,44 A25,25 0 0,0 28,44 L28,138 L0,138 Z" fill="#1e293b"/>
+      <path d="M28,44 A25,25 0 0,1 78,44" fill="none" stroke="#475569" stroke-width="2" opacity="0.45"/>
+    </g>
+
+    <!-- Reusable snowy pine tree -->
+    <g id="pine">
+      <polygon points="0,-78 -26,-26 -14,-26 -34,12 -18,12 -40,54 40,54 18,12 34,12 14,-26 26,-26" fill="#1e293b"/>
+      <polygon points="0,-78 -22,-32 0,-38 22,-32" fill="#e2e8f0" opacity="0.78"/>
+      <polygon points="-24,-10 -12,-14 0,-8 12,-14 24,-10 14,-26 -14,-26" fill="#cbd5e1" opacity="0.55"/>
+      <rect x="-5" y="54" width="10" height="14" fill="#0f172a"/>
+    </g>
+
+    <!-- Reusable fairy-tale winter cottage -->
+    <g id="cottage">
+      <!-- Chimney & gentle smoke -->
+      <rect x="14" y="-36" width="8" height="16" fill="#334155"/>
+      <circle cx="19" cy="-42" r="4.5" fill="#e2e8f0" opacity="0.28"/>
+      <circle cx="24" cy="-50" r="6" fill="#e2e8f0" opacity="0.18"/>
+      <circle cx="31" cy="-58" r="7.5" fill="#e2e8f0" opacity="0.1"/>
+      <!-- Walls -->
+      <rect x="-26" y="-12" width="52" height="34" rx="2" fill="#1e293b"/>
+      <!-- Steep snowy roof -->
+      <polygon points="0,-38 -34,-10 34,-10" fill="#0f172a"/>
+      <path d="M-34,-10 L0,-38 L34,-10 L29,-6 L0,-30 L-29,-6 Z" fill="#e2e8f0" opacity="0.85"/>
+      <!-- Warm glowing windows & door -->
+      <circle cx="0" cy="4" r="24" fill="url(#warmGlow)" opacity="0.45"/>
+      <rect x="-18" y="-3" width="11" height="10" rx="1.5" fill="#fde68a"/>
+      <rect x="7" y="-3" width="11" height="10" rx="1.5" fill="#fde68a"/>
+      <rect x="-4" y="8" width="8" height="14" rx="1.5" fill="#f59e0b" opacity="0.85"/>
+    </g>
+
+    <!-- Crisp crescent moon mask -->
+    <mask id="moonCrescentMask">
+      <rect width="1920" height="1080" fill="white"/>
+      <circle cx="1726" cy="164" r="30" fill="black"/>
+    </mask>
+
+    <!-- Reusable 4-point star -->
+    <path id="star" d="M0,-9 L2,-2 L9,0 L2,2 L0,9 L-2,2 L-9,0 L-2,-2 Z" fill="#fef3c7"/>
+  </defs>
+
+  <!-- Subtle atmospheric wash -->
+  <rect width="1920" height="1080" fill="url(#skyGrad)"/>
+
+  <!-- Soft crescent moon in upper right sky -->
+  <circle cx="1710" cy="175" r="145" fill="url(#moonGlow)"/>
+  <circle cx="1710" cy="175" r="34" fill="#f0f9ff" opacity="0.88" mask="url(#moonCrescentMask)"/>
+
+  <!-- Evenly distributed stars across the ENTIRE sky (left, center, right) -->
+  <g opacity="0.8">
+    <use href="#star" transform="translate(110,125) scale(0.95)"/>
+    <use href="#star" transform="translate(260,88) scale(0.65)"/>
+    <use href="#star" transform="translate(390,185) scale(0.78)"/>
+    <use href="#star" transform="translate(190,265) scale(0.52)"/>
+    <use href="#star" transform="translate(525,118) scale(0.7)"/>
+    <use href="#star" transform="translate(650,210) scale(0.55)"/>
+    <use href="#star" transform="translate(775,92) scale(0.85)"/>
+    <use href="#star" transform="translate(895,172) scale(0.6)"/>
+    <use href="#star" transform="translate(1015,108) scale(0.75)"/>
+    <use href="#star" transform="translate(1140,198) scale(0.58)"/>
+    <use href="#star" transform="translate(1265,96) scale(0.82)"/>
+    <use href="#star" transform="translate(1395,168) scale(0.62)"/>
+    <use href="#star" transform="translate(1525,120) scale(0.75)"/>
+    <use href="#star" transform="translate(1615,255) scale(0.55)"/>
+    <use href="#star" transform="translate(1825,112) scale(0.9)"/>
+    <use href="#star" transform="translate(1848,292) scale(0.6)"/>
+    <use href="#star" transform="translate(76,340) scale(0.58)"/>
+    <use href="#star" transform="translate(720,315) scale(0.48)"/>
+    <use href="#star" transform="translate(1080,295) scale(0.52)"/>
+    <use href="#star" transform="translate(1455,260) scale(0.5)"/>
+  </g>
+
+  <!-- Evenly distributed gentle snowfall dots across the whole sky -->
+  <g fill="#f8fafc" opacity="0.54">
+    <circle cx="62" cy="190" r="2.4"/><circle cx="154" cy="218" r="1.9"/><circle cx="236" cy="172" r="2.8"/>
+    <circle cx="312" cy="245" r="2.1"/><circle cx="418" cy="295" r="2.6"/><circle cx="94" cy="410" r="2.2"/>
+    <circle cx="182" cy="368" r="1.8"/><circle cx="288" cy="432" r="2.8"/><circle cx="364" cy="378" r="2"/>
+    <circle cx="468" cy="442" r="2.3"/><circle cx="565" cy="195" r="2.1"/><circle cx="635" cy="340" r="2.5"/>
+    <circle cx="715" cy="155" r="1.9"/><circle cx="810" cy="265" r="2.6"/><circle cx="885" cy="395" r="2"/>
+    <circle cx="965" cy="185" r="2.4"/><circle cx="1045" cy="355" r="1.9"/><circle cx="1125" cy="145" r="2.5"/>
+    <circle cx="1210" cy="275" r="2.1"/><circle cx="1295" cy="385" r="2.7"/><circle cx="1375" cy="215" r="1.9"/>
+    <circle cx="1455" cy="160" r="2.2"/><circle cx="1560" cy="195" r="2.7"/><circle cx="1648" cy="140" r="1.9"/>
+    <circle cx="1775" cy="238" r="2.5"/><circle cx="1872" cy="198" r="2"/><circle cx="1490" cy="335" r="2.6"/>
+    <circle cx="1588" cy="382" r="1.9"/><circle cx="1692" cy="348" r="2.9"/><circle cx="1798" cy="412" r="2.1"/>
+    <circle cx="1862" cy="465" r="2.5"/><circle cx="545" cy="515" r="2.2"/><circle cx="745" cy="495" r="2.4"/>
+    <circle cx="935" cy="525" r="2"/><circle cx="1155" cy="485" r="2.3"/><circle cx="1345" cy="535" r="2.1"/>
+    <circle cx="135" cy="520" r="2.5"/><circle cx="242" cy="548" r="1.9"/><circle cx="348" cy="512" r="2.4"/>
+    <circle cx="1532" cy="498" r="2.3"/><circle cx="1645" cy="532" r="2"/><circle cx="1752" cy="510" r="2.7"/>
+  </g>
+
+  <!-- Distant snowy mountain silhouettes -->
+  <path d="M0,740 Q180,615 380,710 T780,750 T1180,745 T1560,675 T1920,725 L1920,1080 L0,1080 Z" fill="url(#hillFar)"/>
+
+  <!-- Continuous stone railway viaduct spanning the ENTIRE screen width -->
+  <g opacity="0.88">
+    <!-- Arches spanning x = -10..1940 -->
+    <g transform="translate(-10,782)" opacity="0.76">
+      <use href="#archBay" x="0"/><use href="#archBay" x="106"/><use href="#archBay" x="212"/>
+      <use href="#archBay" x="318"/><use href="#archBay" x="424"/><use href="#archBay" x="530"/>
+      <use href="#archBay" x="636"/><use href="#archBay" x="742"/><use href="#archBay" x="848"/>
+      <use href="#archBay" x="954"/><use href="#archBay" x="1060"/><use href="#archBay" x="1166"/>
+      <use href="#archBay" x="1272"/><use href="#archBay" x="1378"/><use href="#archBay" x="1484"/>
+      <use href="#archBay" x="1590"/><use href="#archBay" x="1696"/><use href="#archBay" x="1802"/>
+    </g>
+    <!-- Continuous viaduct deck & snowy parapet -->
+    <rect x="-20" y="768" width="1960" height="14" fill="#1e293b"/>
+    <rect x="-20" y="765" width="1960" height="3.5" fill="#e2e8f0" opacity="0.68"/>
+
+    <!-- Sleek modern express train gliding smoothly along the continuous viaduct -->
+    <polygon points="392,756 515,740 515,772 392,764" fill="url(#headlight)"/>
+    <path d="M24,740 L356,740 Q382,740 396,756 L396,765 L24,765 Z" fill="url(#trainBody)"/>
+    <rect x="24" y="757" width="366" height="4" fill="#0284c7" opacity="0.9"/>
+    <g fill="#fef08a" opacity="0.94">
+      <rect x="44" y="746" width="24" height="7" rx="2"/>
+      <rect x="76" y="746" width="24" height="7" rx="2"/>
+      <rect x="108" y="746" width="24" height="7" rx="2"/>
+      <rect x="148" y="746" width="24" height="7" rx="2"/>
+      <rect x="180" y="746" width="24" height="7" rx="2"/>
+      <rect x="212" y="746" width="24" height="7" rx="2"/>
+      <rect x="252" y="746" width="24" height="7" rx="2"/>
+      <rect x="284" y="746" width="24" height="7" rx="2"/>
+      <rect x="316" y="746" width="24" height="7" rx="2"/>
+      <path d="M352,746 L372,746 Q380,746 385,753 L352,753 Z" fill="#fde68a"/>
+    </g>
+    <circle cx="392" cy="760" r="3" fill="#fef9c3"/>
+  </g>
+
+  <!-- Continuous mid snowy hills & valley beneath the viaduct -->
+  <path d="M0,858 Q250,795 510,872 T990,916 T1465,858 T1920,828 L1920,1080 L0,1080 Z" fill="url(#hillMid)"/>
+  <path d="M0,858 Q250,795 510,872 T990,916 T1465,858 T1920,828 L1920,842 Q1465,872 990,930 T510,886 Q250,809 0,872 Z" fill="url(#snowCap)"/>
+
+  <!-- Fairy-tale winter village & pines nestled cleanly across the snowy valley beneath the viaduct -->
+  <g>
+    <!-- Left village cluster -->
+    <use href="#cottage" transform="translate(555,916) scale(0.95)"/>
+    <use href="#cottage" transform="translate(652,934) scale(0.78)"/>
+    <use href="#pine" transform="translate(745,948) scale(0.78)"/>
+    <!-- Center village cluster (fills the valley beneath the viaduct) -->
+    <use href="#cottage" transform="translate(845,944) scale(0.86)"/>
+    <use href="#pine" transform="translate(945,952) scale(0.92)"/>
+    <circle cx="945" cy="880" r="14" fill="url(#warmGlow)"/>
+    <use href="#star" transform="translate(945,880) scale(0.62)"/>
+    <g fill="#fde68a" opacity="0.88">
+      <circle cx="934" cy="912" r="2.4"/><circle cx="956" cy="920" r="2.4"/>
+      <circle cx="930" cy="942" r="2.5"/><circle cx="952" cy="948" r="2.5"/>
+    </g>
+    <use href="#cottage" transform="translate(1038,940) scale(0.9)"/>
+    <use href="#cottage" transform="translate(1132,930) scale(0.74)"/>
+    <use href="#pine" transform="translate(1192,944) scale(0.72)"/>
+    <!-- Right village cluster -->
+    <use href="#cottage" transform="translate(1252,918) scale(0.92)"/>
+    <use href="#cottage" transform="translate(1346,928) scale(0.8)"/>
+    <use href="#cottage" transform="translate(1428,908) scale(0.68)"/>
+  </g>
+
+  <!-- Left foreground pine forest + festive warm lights -->
+  <g>
+    <use href="#pine" transform="translate(88,895) scale(1.25)"/>
+    <use href="#pine" transform="translate(185,925) scale(1.5)"/>
+    <use href="#pine" transform="translate(302,945) scale(1.15)"/>
+    <use href="#pine" transform="translate(405,965) scale(0.95)"/>
+    <use href="#pine" transform="translate(485,930) scale(0.7)"/>
+    <circle cx="185" cy="808" r="18" fill="url(#warmGlow)"/>
+    <use href="#star" transform="translate(185,808) scale(0.85)"/>
+    <g fill="#fde68a" opacity="0.9">
+      <circle cx="170" cy="856" r="3.2"/><circle cx="202" cy="868" r="3.2"/>
+      <circle cx="162" cy="902" r="3.2"/><circle cx="192" cy="912" r="3.2"/><circle cx="218" cy="924" r="3.2"/>
+      <circle cx="152" cy="952" r="3.4"/><circle cx="184" cy="958" r="3.4"/><circle cx="222" cy="962" r="3.4"/>
+    </g>
+  </g>
+
+  <!-- Right foreground pine forest + vintage railway station lantern -->
+  <g>
+    <use href="#pine" transform="translate(1838,885) scale(1.35)"/>
+    <use href="#pine" transform="translate(1725,918) scale(1.6)"/>
+    <use href="#pine" transform="translate(1605,942) scale(1.15)"/>
+    <use href="#pine" transform="translate(1505,965) scale(0.92)"/>
+
+    <circle cx="1725" cy="793" r="20" fill="url(#warmGlow)"/>
+    <use href="#star" transform="translate(1725,793) scale(0.95)"/>
+    <g fill="#fde68a" opacity="0.9">
+      <circle cx="1708" cy="844" r="3.4"/><circle cx="1742" cy="858" r="3.4"/>
+      <circle cx="1696" cy="896" r="3.4"/><circle cx="1728" cy="906" r="3.4"/><circle cx="1758" cy="918" r="3.4"/>
+      <circle cx="1684" cy="950" r="3.6"/><circle cx="1722" cy="956" r="3.6"/><circle cx="1764" cy="960" r="3.6"/>
+    </g>
+
+    <g transform="translate(1556,805)">
+      <circle cx="0" cy="0" r="56" fill="url(#warmGlow)"/>
+      <rect x="-3" y="8" width="6" height="175" fill="#1e293b"/>
+      <path d="M-12,-4 L12,-4 L8,10 L-8,10 Z" fill="#fef08a"/>
+      <path d="M-16,-4 L0,-14 L16,-4 Z" fill="#0f172a"/>
+      <rect x="-10" y="10" width="20" height="4" rx="1.5" fill="#0f172a"/>
+    </g>
+  </g>
+
+  <!-- Continuous near foreground snowbank -->
+  <path d="M0,995 Q320,955 640,1012 T1280,1018 T1920,975 L1920,1080 L0,1080 Z" fill="url(#hillNear)"/>
+  <path d="M0,995 Q320,955 640,1012 T1280,1018 T1920,975 L1920,990 Q1280,1032 640,1026 Q320,970 0,1010 Z" fill="url(#snowCap)"/>
+</svg>

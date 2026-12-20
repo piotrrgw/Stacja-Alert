@@ -1,0 +1,275 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Bajkowe jesienne tło kolejowe">
+  <defs>
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1c1917" stop-opacity="0"/>
+      <stop offset="55%" stop-color="#5c2814" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#b45309" stop-opacity="0.38"/>
+    </linearGradient>
+    <linearGradient id="hillFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8c6244" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#2c1e18" stop-opacity="0.7"/>
+    </linearGradient>
+    <linearGradient id="hillMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7c3a16" stop-opacity="0.66"/>
+      <stop offset="100%" stop-color="#23140d" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="hillNear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#542510" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#190e09" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="autumnRidge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.54"/>
+      <stop offset="100%" stop-color="#ea580c" stop-opacity="0.1"/>
+    </linearGradient>
+    <radialGradient id="warmGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fde68a" stop-opacity="0.92"/>
+      <stop offset="40%" stop-color="#f59e0b" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="harvestMoonGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fef3c7" stop-opacity="0.72"/>
+      <stop offset="48%" stop-color="#f59e0b" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#ea580c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="trainBody" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e7e5e4"/>
+      <stop offset="100%" stop-color="#a8a29e"/>
+    </linearGradient>
+    <linearGradient id="headlight" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#fef08a" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Repeating viaduct arch bay (106px wide) -->
+    <g id="archBay">
+      <path d="M0,0 L106,0 L106,138 L78,138 L78,44 A25,25 0 0,0 28,44 L28,138 L0,138 Z" fill="#2c2522"/>
+      <path d="M28,44 A25,25 0 0,1 78,44" fill="none" stroke="#78716c" stroke-width="2" opacity="0.45"/>
+    </g>
+
+    <!-- Reusable autumn spruce/pine tree -->
+    <g id="pine">
+      <polygon points="0,-78 -26,-26 -14,-26 -34,12 -18,12 -40,54 40,54 18,12 34,12 14,-26 26,-26" fill="#2d3319"/>
+      <polygon points="0,-78 -22,-32 0,-38 22,-32" fill="#d97706" opacity="0.45"/>
+      <polygon points="-24,-10 -12,-14 0,-8 12,-14 24,-10 14,-26 -14,-26" fill="#b45309" opacity="0.34"/>
+      <rect x="-5" y="54" width="10" height="14" fill="#1c1410"/>
+    </g>
+
+    <!-- Reusable fiery orange/gold autumn deciduous tree -->
+    <g id="autumnTreeOrange">
+      <rect x="-5" y="28" width="10" height="40" rx="2" fill="#3a2318"/>
+      <path d="M0,34 L-16,12 M0,28 L15,10" stroke="#3a2318" stroke-width="4" stroke-linecap="round"/>
+      <g fill="#c2410c">
+        <circle cx="-12" cy="14" r="20"/>
+        <circle cx="14" cy="14" r="20"/>
+        <circle cx="-24" cy="-8" r="24"/>
+        <circle cx="24" cy="-10" r="25"/>
+        <circle cx="0" cy="-32" r="30"/>
+      </g>
+      <g fill="#ea580c">
+        <circle cx="-18" cy="-10" r="19"/>
+        <circle cx="18" cy="-12" r="20"/>
+        <circle cx="0" cy="-30" r="24"/>
+      </g>
+      <circle cx="-4" cy="-24" r="17" fill="#f59e0b" opacity="0.82"/>
+      <circle cx="12" cy="-28" r="12" fill="#fbbf24" opacity="0.58"/>
+    </g>
+
+    <!-- Reusable crimson/gold autumn deciduous tree -->
+    <g id="autumnTreeCrimson">
+      <rect x="-5" y="28" width="10" height="40" rx="2" fill="#3a2318"/>
+      <path d="M0,34 L-16,12 M0,28 L15,10" stroke="#3a2318" stroke-width="4" stroke-linecap="round"/>
+      <g fill="#991b1b">
+        <circle cx="-12" cy="14" r="20"/>
+        <circle cx="14" cy="14" r="20"/>
+        <circle cx="-24" cy="-8" r="24"/>
+        <circle cx="24" cy="-10" r="25"/>
+        <circle cx="0" cy="-32" r="30"/>
+      </g>
+      <g fill="#dc2626">
+        <circle cx="-18" cy="-10" r="18"/>
+        <circle cx="18" cy="-12" r="20"/>
+        <circle cx="0" cy="-30" r="24"/>
+      </g>
+      <circle cx="4" cy="-26" r="16" fill="#ea580c" opacity="0.72"/>
+      <circle cx="-10" cy="-20" r="11" fill="#f97316" opacity="0.5"/>
+    </g>
+
+    <!-- Reusable fairy-tale autumn cottage -->
+    <g id="cottage">
+      <!-- Chimney & gentle cozy autumn smoke -->
+      <rect x="14" y="-36" width="8" height="16" fill="#44403c"/>
+      <circle cx="19" cy="-42" r="4" fill="#fed7aa" opacity="0.22"/>
+      <circle cx="24" cy="-50" r="5.5" fill="#fed7aa" opacity="0.14"/>
+      <circle cx="30" cy="-57" r="6.8" fill="#fed7aa" opacity="0.08"/>
+      <!-- Walls -->
+      <rect x="-26" y="-12" width="52" height="34" rx="2" fill="#29221f"/>
+      <!-- Deep auburn roof -->
+      <polygon points="0,-38 -34,-10 34,-10" fill="#431407"/>
+      <path d="M-34,-10 L0,-38 L34,-10 L29,-6 L0,-30 L-29,-6 Z" fill="#b45309" opacity="0.82"/>
+      <!-- Warm glowing windows & door -->
+      <circle cx="0" cy="4" r="24" fill="url(#warmGlow)" opacity="0.48"/>
+      <rect x="-18" y="-3" width="11" height="10" rx="1.5" fill="#fde68a"/>
+      <rect x="7" y="-3" width="11" height="10" rx="1.5" fill="#fde68a"/>
+      <rect x="-4" y="8" width="8" height="14" rx="1.5" fill="#f59e0b" opacity="0.88"/>
+    </g>
+
+    <!-- Reusable 4-point star -->
+    <path id="star" d="M0,-9 L2,-2 L9,0 L2,2 L0,9 L-2,2 L-9,0 L-2,-2 Z" fill="#fde68a"/>
+
+    <!-- Reusable falling autumn leaf -->
+    <path id="leaf" d="M0,-6 C4,-3 5,2 0,6 C-5,2 -4,-3 0,-6 Z"/>
+  </defs>
+
+  <!-- Subtle atmospheric wash -->
+  <rect width="1920" height="1080" fill="url(#skyGrad)"/>
+
+  <!-- Warm harvest full moon in upper right sky -->
+  <circle cx="1710" cy="175" r="165" fill="url(#harvestMoonGlow)"/>
+  <circle cx="1710" cy="175" r="36" fill="#fef3c7" opacity="0.9"/>
+
+  <!-- Subtle warm autumn twilight stars across the sky -->
+  <g opacity="0.65">
+    <use href="#star" transform="translate(110,125) scale(0.85)"/>
+    <use href="#star" transform="translate(260,88) scale(0.58)"/>
+    <use href="#star" transform="translate(390,185) scale(0.7)"/>
+    <use href="#star" transform="translate(525,118) scale(0.65)"/>
+    <use href="#star" transform="translate(775,92) scale(0.78)"/>
+    <use href="#star" transform="translate(1015,108) scale(0.68)"/>
+    <use href="#star" transform="translate(1265,96) scale(0.75)"/>
+    <use href="#star" transform="translate(1525,120) scale(0.68)"/>
+    <use href="#star" transform="translate(1825,112) scale(0.82)"/>
+    <use href="#star" transform="translate(650,210) scale(0.48)"/>
+    <use href="#star" transform="translate(1140,198) scale(0.5)"/>
+    <use href="#star" transform="translate(1395,168) scale(0.54)"/>
+  </g>
+
+  <!-- Evenly distributed gently falling autumn leaves across the whole sky -->
+  <g opacity="0.68">
+    <use href="#leaf" fill="#f97316" transform="translate(78,205) rotate(28) scale(1.1)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(182,272) rotate(-36) scale(0.95)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(292,175) rotate(52) scale(1)"/>
+    <use href="#leaf" fill="#f59e0b" transform="translate(415,300) rotate(-22) scale(1.12)"/>
+    <use href="#leaf" fill="#ea580c" transform="translate(132,418) rotate(64) scale(0.95)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(308,452) rotate(-44) scale(1.05)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(492,432) rotate(18) scale(0.9)"/>
+    <use href="#leaf" fill="#f97316" transform="translate(582,202) rotate(38) scale(1)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(688,338) rotate(-54) scale(1.1)"/>
+    <use href="#leaf" fill="#ea580c" transform="translate(818,252) rotate(24) scale(0.92)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(908,392) rotate(-30) scale(1.04)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(1022,212) rotate(46) scale(0.95)"/>
+    <use href="#leaf" fill="#f97316" transform="translate(1108,352) rotate(-40) scale(1.08)"/>
+    <use href="#leaf" fill="#f59e0b" transform="translate(1228,272) rotate(20) scale(0.92)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(1338,392) rotate(-48) scale(1.1)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(1442,218) rotate(34) scale(0.92)"/>
+    <use href="#leaf" fill="#ea580c" transform="translate(1552,332) rotate(-24) scale(1.04)"/>
+    <use href="#leaf" fill="#f97316" transform="translate(1662,268) rotate(56) scale(0.98)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(1782,368) rotate(-38) scale(1.08)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(1852,242) rotate(30) scale(0.95)"/>
+    <use href="#leaf" fill="#f59e0b" transform="translate(212,538) rotate(-28) scale(1.02)"/>
+    <use href="#leaf" fill="#ea580c" transform="translate(612,518) rotate(42) scale(0.95)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(952,512) rotate(-52) scale(1.08)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(1288,522) rotate(28) scale(0.98)"/>
+    <use href="#leaf" fill="#f97316" transform="translate(1618,508) rotate(-32) scale(1.02)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(1788,522) rotate(48) scale(0.95)"/>
+  </g>
+
+  <!-- Distant misty autumn mountain silhouettes -->
+  <path d="M0,740 Q180,615 380,710 T780,750 T1180,745 T1560,675 T1920,725 L1920,1080 L0,1080 Z" fill="url(#hillFar)"/>
+
+  <!-- Continuous stone railway viaduct spanning the ENTIRE screen width -->
+  <g opacity="0.9">
+    <!-- Arches spanning x = -10..1940 -->
+    <g transform="translate(-10,782)" opacity="0.8">
+      <use href="#archBay" x="0"/><use href="#archBay" x="106"/><use href="#archBay" x="212"/>
+      <use href="#archBay" x="318"/><use href="#archBay" x="424"/><use href="#archBay" x="530"/>
+      <use href="#archBay" x="636"/><use href="#archBay" x="742"/><use href="#archBay" x="848"/>
+      <use href="#archBay" x="954"/><use href="#archBay" x="1060"/><use href="#archBay" x="1166"/>
+      <use href="#archBay" x="1272"/><use href="#archBay" x="1378"/><use href="#archBay" x="1484"/>
+      <use href="#archBay" x="1590"/><use href="#archBay" x="1696"/><use href="#archBay" x="1802"/>
+    </g>
+    <!-- Continuous viaduct deck & golden-ochre parapet -->
+    <rect x="-20" y="768" width="1960" height="14" fill="#2c2522"/>
+    <rect x="-20" y="765" width="1960" height="3.5" fill="#f59e0b" opacity="0.45"/>
+
+    <!-- Sleek modern express train gliding smoothly along the continuous viaduct -->
+    <polygon points="392,756 515,740 515,772 392,764" fill="url(#headlight)"/>
+    <path d="M24,740 L356,740 Q382,740 396,756 L396,765 L24,765 Z" fill="url(#trainBody)"/>
+    <rect x="24" y="757" width="366" height="4" fill="#0284c7" opacity="0.9"/>
+    <g fill="#fef08a" opacity="0.94">
+      <rect x="44" y="746" width="24" height="7" rx="2"/>
+      <rect x="76" y="746" width="24" height="7" rx="2"/>
+      <rect x="108" y="746" width="24" height="7" rx="2"/>
+      <rect x="148" y="746" width="24" height="7" rx="2"/>
+      <rect x="180" y="746" width="24" height="7" rx="2"/>
+      <rect x="212" y="746" width="24" height="7" rx="2"/>
+      <rect x="252" y="746" width="24" height="7" rx="2"/>
+      <rect x="284" y="746" width="24" height="7" rx="2"/>
+      <rect x="316" y="746" width="24" height="7" rx="2"/>
+      <path d="M352,746 L372,746 Q380,746 385,753 L352,753 Z" fill="#fde68a"/>
+    </g>
+    <circle cx="392" cy="760" r="3" fill="#fef9c3"/>
+  </g>
+
+  <!-- Continuous mid golden-russet autumn hills & valley beneath the viaduct -->
+  <path d="M0,858 Q250,795 510,872 T990,916 T1465,858 T1920,828 L1920,1080 L0,1080 Z" fill="url(#hillMid)"/>
+  <path d="M0,858 Q250,795 510,872 T990,916 T1465,858 T1920,828 L1920,842 Q1465,872 990,930 T510,886 Q250,809 0,872 Z" fill="url(#autumnRidge)"/>
+
+  <!-- Fairy-tale autumn village & colorful trees across the valley -->
+  <g>
+    <!-- Left village cluster -->
+    <use href="#cottage" transform="translate(555,916) scale(0.95)"/>
+    <use href="#cottage" transform="translate(652,934) scale(0.78)"/>
+    <use href="#pine" transform="translate(745,948) scale(0.78)"/>
+    <!-- Center village cluster (fills the valley beneath the viaduct) -->
+    <use href="#cottage" transform="translate(845,944) scale(0.86)"/>
+    <use href="#autumnTreeOrange" transform="translate(945,952) scale(0.92)"/>
+    <use href="#cottage" transform="translate(1038,940) scale(0.9)"/>
+    <use href="#cottage" transform="translate(1132,930) scale(0.74)"/>
+    <use href="#autumnTreeCrimson" transform="translate(1192,944) scale(0.7)"/>
+    <!-- Right village cluster -->
+    <use href="#cottage" transform="translate(1252,918) scale(0.92)"/>
+    <use href="#cottage" transform="translate(1346,928) scale(0.8)"/>
+    <use href="#cottage" transform="translate(1428,908) scale(0.68)"/>
+  </g>
+
+  <!-- Left foreground autumn forest -->
+  <g>
+    <use href="#pine" transform="translate(88,895) scale(1.25)"/>
+    <use href="#autumnTreeOrange" transform="translate(185,925) scale(1.44)"/>
+    <use href="#autumnTreeCrimson" transform="translate(302,945) scale(1.1)"/>
+    <use href="#pine" transform="translate(405,965) scale(0.95)"/>
+    <use href="#pine" transform="translate(485,930) scale(0.7)"/>
+  </g>
+
+  <!-- Right foreground autumn forest + vintage railway station lantern -->
+  <g>
+    <use href="#pine" transform="translate(1838,885) scale(1.35)"/>
+    <use href="#autumnTreeCrimson" transform="translate(1725,918) scale(1.52)"/>
+    <use href="#autumnTreeOrange" transform="translate(1605,942) scale(1.1)"/>
+    <use href="#pine" transform="translate(1505,965) scale(0.92)"/>
+
+    <g transform="translate(1556,805)">
+      <circle cx="0" cy="0" r="56" fill="url(#warmGlow)"/>
+      <rect x="-3" y="8" width="6" height="175" fill="#1c1410"/>
+      <path d="M-12,-4 L12,-4 L8,10 L-8,10 Z" fill="#fef08a"/>
+      <path d="M-16,-4 L0,-14 L16,-4 Z" fill="#0f0b09"/>
+      <rect x="-10" y="10" width="20" height="4" rx="1.5" fill="#0f0b09"/>
+    </g>
+  </g>
+
+  <!-- Continuous near foreground autumn bank & fallen leaves -->
+  <path d="M0,995 Q320,955 640,1012 T1280,1018 T1920,975 L1920,1080 L0,1080 Z" fill="url(#hillNear)"/>
+  <path d="M0,995 Q320,955 640,1012 T1280,1018 T1920,975 L1920,990 Q1280,1032 640,1026 Q320,970 0,1010 Z" fill="url(#autumnRidge)"/>
+  <g opacity="0.78">
+    <use href="#leaf" fill="#f97316" transform="translate(105,1026) rotate(72) scale(0.95)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(195,1010) rotate(-60) scale(0.85)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(320,1016) rotate(48) scale(0.9)"/>
+    <use href="#leaf" fill="#f59e0b" transform="translate(475,1032) rotate(-75) scale(0.88)"/>
+    <use href="#leaf" fill="#ea580c" transform="translate(720,1048) rotate(65) scale(0.92)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(960,1050) rotate(-52) scale(0.86)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(1210,1040) rotate(58) scale(0.9)"/>
+    <use href="#leaf" fill="#f97316" transform="translate(1465,1028) rotate(-66) scale(0.88)"/>
+    <use href="#leaf" fill="#fbbf24" transform="translate(1675,1016) rotate(70) scale(0.94)"/>
+    <use href="#leaf" fill="#dc2626" transform="translate(1820,1008) rotate(-58) scale(0.9)"/>
+  </g>
+</svg>

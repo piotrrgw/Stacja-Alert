@@ -1,0 +1,244 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Bajkowe letnie tło kolejowe">
+  <defs>
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0c2d57" stop-opacity="0"/>
+      <stop offset="52%" stop-color="#0369a1" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#d97706" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="hillFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4d8b7a" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#173b3a" stop-opacity="0.7"/>
+    </linearGradient>
+    <linearGradient id="hillMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e6b45" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#0d3020" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="hillNear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#14532d" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#072214" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="summerRidge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#bef264" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#4ade80" stop-opacity="0.08"/>
+    </linearGradient>
+    <radialGradient id="warmGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fde68a" stop-opacity="0.92"/>
+      <stop offset="40%" stop-color="#f59e0b" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.85"/>
+      <stop offset="38%" stop-color="#fb923c" stop-opacity="0.32"/>
+      <stop offset="72%" stop-color="#f59e0b" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fireflyGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#facc15" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#facc15" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="trainBody" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+    <linearGradient id="headlight" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#fef08a" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Repeating viaduct arch bay (106px wide) -->
+    <g id="archBay">
+      <path d="M0,0 L106,0 L106,138 L78,138 L78,44 A25,25 0 0,0 28,44 L28,138 L0,138 Z" fill="#2c3a4b"/>
+      <path d="M28,44 A25,25 0 0,1 78,44" fill="none" stroke="#94a3b8" stroke-width="2" opacity="0.42"/>
+    </g>
+
+    <!-- Reusable lush summer pine tree -->
+    <g id="pine">
+      <polygon points="0,-78 -26,-26 -14,-26 -34,12 -18,12 -40,54 40,54 18,12 34,12 14,-26 26,-26" fill="#0f3d26"/>
+      <polygon points="0,-78 -22,-32 0,-38 22,-32" fill="#22c55e" opacity="0.42"/>
+      <polygon points="-24,-10 -12,-14 0,-8 12,-14 24,-10 14,-26 -14,-26" fill="#16a34a" opacity="0.36"/>
+      <rect x="-5" y="54" width="10" height="14" fill="#1c1917"/>
+    </g>
+
+    <!-- Reusable lush summer leafy deciduous tree -->
+    <g id="summerTree">
+      <rect x="-5" y="28" width="10" height="40" rx="2" fill="#3f2b22"/>
+      <path d="M0,34 L-16,12 M0,28 L15,10" stroke="#3f2b22" stroke-width="4" stroke-linecap="round"/>
+      <g fill="#14532d">
+        <circle cx="-12" cy="14" r="20"/>
+        <circle cx="14" cy="14" r="20"/>
+        <circle cx="-24" cy="-8" r="24"/>
+        <circle cx="24" cy="-10" r="25"/>
+        <circle cx="0" cy="-32" r="30"/>
+      </g>
+      <g fill="#16a34a">
+        <circle cx="-18" cy="-10" r="18"/>
+        <circle cx="20" cy="-12" r="20"/>
+        <circle cx="2" cy="-30" r="24"/>
+      </g>
+      <circle cx="6" cy="-28" r="16" fill="#4ade80" opacity="0.48"/>
+      <circle cx="18" cy="-18" r="11" fill="#bef264" opacity="0.32"/>
+    </g>
+
+    <!-- Reusable fairy-tale summer cottage (no chimney smoke) -->
+    <g id="cottage">
+      <!-- Chimney -->
+      <rect x="14" y="-36" width="8" height="16" fill="#475569"/>
+      <!-- Walls -->
+      <rect x="-26" y="-12" width="52" height="34" rx="2" fill="#293548"/>
+      <!-- Sunlit terracotta roof -->
+      <polygon points="0,-38 -34,-10 34,-10" fill="#9a3412"/>
+      <path d="M-34,-10 L0,-38 L34,-10 L29,-6 L0,-30 L-29,-6 Z" fill="#ea580c" opacity="0.82"/>
+      <!-- Warm evening windows & door -->
+      <circle cx="0" cy="4" r="24" fill="url(#warmGlow)" opacity="0.44"/>
+      <rect x="-18" y="-3" width="11" height="10" rx="1.5" fill="#fde68a"/>
+      <rect x="7" y="-3" width="11" height="10" rx="1.5" fill="#fde68a"/>
+      <rect x="-4" y="8" width="8" height="14" rx="1.5" fill="#f59e0b" opacity="0.88"/>
+    </g>
+
+    <!-- Reusable soaring summer bird silhouette -->
+    <path id="bird" d="M-12,2 Q-6,-5 0,0 Q6,-5 12,2" fill="none" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"/>
+
+    <!-- Reusable warm summer firefly -->
+    <g id="firefly">
+      <circle cx="0" cy="0" r="10" fill="url(#fireflyGlow)"/>
+      <circle cx="0" cy="0" r="2.2" fill="#fef9c3"/>
+    </g>
+  </defs>
+
+  <!-- Subtle atmospheric wash -->
+  <rect width="1920" height="1080" fill="url(#skyGrad)"/>
+
+  <!-- Radiant golden summer sun in upper right sky -->
+  <circle cx="1710" cy="175" r="190" fill="url(#sunGlow)"/>
+  <circle cx="1710" cy="175" r="46" fill="#fef08a" opacity="0.9"/>
+  <circle cx="1710" cy="175" r="36" fill="#fffbeb" opacity="0.95"/>
+
+  <!-- Soft translucent summer evening clouds across the sky -->
+  <g fill="#fde68a" opacity="0.12">
+    <path d="M120,210 Q180,185 250,198 Q315,175 390,198 Q445,190 490,212 Q420,224 300,222 Q185,224 120,210 Z"/>
+    <path d="M680,155 Q745,132 825,146 Q890,126 965,148 Q1025,140 1070,160 Q985,170 865,168 Q750,170 680,155 Z"/>
+    <path d="M1190,245 Q1255,224 1335,236 Q1395,218 1460,238 Q1515,232 1555,250 Q1475,260 1370,258 Q1260,260 1190,245 Z"/>
+    <path d="M360,340 Q420,322 490,334 Q545,320 610,336 Q545,348 465,346 Q400,348 360,340 Z"/>
+  </g>
+
+  <!-- Distant soaring birds gliding across the warm summer sky -->
+  <g opacity="0.48">
+    <use href="#bird" transform="translate(310,275) scale(0.95)"/>
+    <use href="#bird" transform="translate(348,260) scale(0.75)"/>
+    <use href="#bird" transform="translate(382,282) scale(0.65)"/>
+    <use href="#bird" transform="translate(995,220) scale(0.85)"/>
+    <use href="#bird" transform="translate(1032,208) scale(0.68)"/>
+    <use href="#bird" transform="translate(1380,310) scale(0.8)"/>
+    <use href="#bird" transform="translate(1418,296) scale(0.64)"/>
+  </g>
+
+  <!-- Distant sun-drenched summer mountain silhouettes -->
+  <path d="M0,740 Q180,615 380,710 T780,750 T1180,745 T1560,675 T1920,725 L1920,1080 L0,1080 Z" fill="url(#hillFar)"/>
+
+  <!-- Continuous stone railway viaduct spanning the ENTIRE screen width -->
+  <g opacity="0.9">
+    <!-- Arches spanning x = -10..1940 -->
+    <g transform="translate(-10,782)" opacity="0.8">
+      <use href="#archBay" x="0"/><use href="#archBay" x="106"/><use href="#archBay" x="212"/>
+      <use href="#archBay" x="318"/><use href="#archBay" x="424"/><use href="#archBay" x="530"/>
+      <use href="#archBay" x="636"/><use href="#archBay" x="742"/><use href="#archBay" x="848"/>
+      <use href="#archBay" x="954"/><use href="#archBay" x="1060"/><use href="#archBay" x="1166"/>
+      <use href="#archBay" x="1272"/><use href="#archBay" x="1378"/><use href="#archBay" x="1484"/>
+      <use href="#archBay" x="1590"/><use href="#archBay" x="1696"/><use href="#archBay" x="1802"/>
+    </g>
+    <!-- Continuous viaduct deck & sunlit stone parapet -->
+    <rect x="-20" y="768" width="1960" height="14" fill="#2c3a4b"/>
+    <rect x="-20" y="765" width="1960" height="3.5" fill="#fde68a" opacity="0.45"/>
+
+    <!-- Sleek modern express train gliding smoothly along the continuous viaduct -->
+    <polygon points="392,756 515,740 515,772 392,764" fill="url(#headlight)"/>
+    <path d="M24,740 L356,740 Q382,740 396,756 L396,765 L24,765 Z" fill="url(#trainBody)"/>
+    <rect x="24" y="757" width="366" height="4" fill="#0284c7" opacity="0.92"/>
+    <g fill="#fef08a" opacity="0.94">
+      <rect x="44" y="746" width="24" height="7" rx="2"/>
+      <rect x="76" y="746" width="24" height="7" rx="2"/>
+      <rect x="108" y="746" width="24" height="7" rx="2"/>
+      <rect x="148" y="746" width="24" height="7" rx="2"/>
+      <rect x="180" y="746" width="24" height="7" rx="2"/>
+      <rect x="212" y="746" width="24" height="7" rx="2"/>
+      <rect x="252" y="746" width="24" height="7" rx="2"/>
+      <rect x="284" y="746" width="24" height="7" rx="2"/>
+      <rect x="316" y="746" width="24" height="7" rx="2"/>
+      <path d="M352,746 L372,746 Q380,746 385,753 L352,753 Z" fill="#fde68a"/>
+    </g>
+    <circle cx="392" cy="760" r="3" fill="#fef9c3"/>
+  </g>
+
+  <!-- Continuous mid lush summer hills & valley beneath the viaduct -->
+  <path d="M0,858 Q250,795 510,872 T990,916 T1465,858 T1920,828 L1920,1080 L0,1080 Z" fill="url(#hillMid)"/>
+  <path d="M0,858 Q250,795 510,872 T990,916 T1465,858 T1920,828 L1920,842 Q1465,872 990,930 T510,886 Q250,809 0,872 Z" fill="url(#summerRidge)"/>
+
+  <!-- Fairy-tale summer village & lush trees across the valley -->
+  <g>
+    <!-- Left village cluster -->
+    <use href="#cottage" transform="translate(555,916) scale(0.95)"/>
+    <use href="#cottage" transform="translate(652,934) scale(0.78)"/>
+    <use href="#pine" transform="translate(745,948) scale(0.78)"/>
+    <!-- Center village cluster (fills the valley beneath the viaduct) -->
+    <use href="#cottage" transform="translate(845,944) scale(0.86)"/>
+    <use href="#summerTree" transform="translate(945,952) scale(0.92)"/>
+    <use href="#cottage" transform="translate(1038,940) scale(0.9)"/>
+    <use href="#cottage" transform="translate(1132,930) scale(0.74)"/>
+    <use href="#pine" transform="translate(1192,944) scale(0.72)"/>
+    <!-- Right village cluster -->
+    <use href="#cottage" transform="translate(1252,918) scale(0.92)"/>
+    <use href="#cottage" transform="translate(1346,928) scale(0.8)"/>
+    <use href="#cottage" transform="translate(1428,908) scale(0.68)"/>
+  </g>
+
+  <!-- Left foreground summer forest -->
+  <g>
+    <use href="#pine" transform="translate(88,895) scale(1.25)"/>
+    <use href="#summerTree" transform="translate(185,925) scale(1.44)"/>
+    <use href="#pine" transform="translate(302,945) scale(1.15)"/>
+    <use href="#pine" transform="translate(405,965) scale(0.95)"/>
+    <use href="#pine" transform="translate(485,930) scale(0.7)"/>
+  </g>
+
+  <!-- Right foreground summer forest + vintage railway station lantern -->
+  <g>
+    <use href="#pine" transform="translate(1838,885) scale(1.35)"/>
+    <use href="#summerTree" transform="translate(1725,918) scale(1.54)"/>
+    <use href="#pine" transform="translate(1605,942) scale(1.15)"/>
+    <use href="#pine" transform="translate(1505,965) scale(0.92)"/>
+
+    <g transform="translate(1556,805)">
+      <circle cx="0" cy="0" r="56" fill="url(#warmGlow)"/>
+      <rect x="-3" y="8" width="6" height="175" fill="#1e293b"/>
+      <path d="M-12,-4 L12,-4 L8,10 L-8,10 Z" fill="#fef08a"/>
+      <path d="M-16,-4 L0,-14 L16,-4 Z" fill="#0f172a"/>
+      <rect x="-10" y="10" width="20" height="4" rx="1.5" fill="#0f172a"/>
+    </g>
+  </g>
+
+  <!-- Gentle summer evening fireflies drifting over the meadows & trees -->
+  <g opacity="0.82">
+    <use href="#firefly" transform="translate(140,865) scale(0.9)"/>
+    <use href="#firefly" transform="translate(265,912) scale(0.8)"/>
+    <use href="#firefly" transform="translate(455,890) scale(0.85)"/>
+    <use href="#firefly" transform="translate(715,918) scale(0.75)"/>
+    <use href="#firefly" transform="translate(915,895) scale(0.9)"/>
+    <use href="#firefly" transform="translate(1095,910) scale(0.78)"/>
+    <use href="#firefly" transform="translate(1310,885) scale(0.85)"/>
+    <use href="#firefly" transform="translate(1645,898) scale(0.9)"/>
+    <use href="#firefly" transform="translate(1795,860) scale(0.82)"/>
+  </g>
+
+  <!-- Continuous near foreground lush summer bank & golden wildflowers -->
+  <path d="M0,995 Q320,955 640,1012 T1280,1018 T1920,975 L1920,1080 L0,1080 Z" fill="url(#hillNear)"/>
+  <path d="M0,995 Q320,955 640,1012 T1280,1018 T1920,975 L1920,990 Q1280,1032 640,1026 Q320,970 0,1010 Z" fill="url(#summerRidge)"/>
+  <g opacity="0.84">
+    <circle cx="112" cy="1024" r="3.4" fill="#facc15"/><circle cx="178" cy="1008" r="2.8" fill="#fb923c"/>
+    <circle cx="284" cy="1004" r="3.2" fill="#f87171"/><circle cx="412" cy="1022" r="3" fill="#fde047"/>
+    <circle cx="570" cy="1036" r="2.8" fill="#fb923c"/><circle cx="775" cy="1046" r="3.2" fill="#facc15"/>
+    <circle cx="985" cy="1050" r="2.8" fill="#f87171"/><circle cx="1185" cy="1042" r="3.2" fill="#fde047"/>
+    <circle cx="1410" cy="1032" r="3" fill="#fb923c"/><circle cx="1595" cy="1020" r="3.2" fill="#facc15"/>
+    <circle cx="1748" cy="1014" r="2.8" fill="#f87171"/><circle cx="1862" cy="1004" r="3.2" fill="#fde047"/>
+  </g>
+</svg>

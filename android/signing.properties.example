@@ -1,0 +1,7 @@
+# Skopiuj ten plik jako android/signing.properties (plik jest ignorowany przez git)
+# lub przekaż zmienne środowiskowe:
+#   AKB_KEYSTORE_PATH, AKB_KEYSTORE_PASSWORD, AKB_KEY_ALIAS, AKB_KEY_PASSWORD
+storeFile=akb-release.keystore
+storePassword=ZMIEN_HASLO_KEYSTORE
+keyAlias=akb-release
+keyPassword=ZMIEN_HASLO_KLUCZA

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pl" data-theme="dark">
+<head>
+    <script>
+      (function() {
+        var pref = localStorage.getItem('AKB_THEME_PREFERENCE');
+        var theme = 'dark';
+        if (pref === 'dark' || pref === 'light') {
+          theme = pref;
+        } else {
+          try {
+            if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+              theme = 'dark';
+            } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+              theme = 'light';
+            } else {
+              theme = 'dark';
+            }
+          } catch(e) {
+            theme = 'dark';
+          }
+        }
+        document.documentElement.setAttribute('data-theme', theme);
+        try {
+          var _m = new Date().getMonth() + 1;
+          var _season = (_m >= 3 && _m <= 5) ? 'spring' : (_m >= 6 && _m <= 8) ? 'summer' : (_m >= 9 && _m <= 11) ? 'autumn' : 'winter';
+          document.documentElement.setAttribute('data-season', _season);
+        } catch(e) {
+          document.documentElement.setAttribute('data-season', 'winter');
+        }
+      })();
+    </script>
+    <meta name="color-scheme" content="dark light">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0056b3">
+    <title>Tryb Ręczny - Asystent Kas Biletowych</title>
+    
+    <link rel="icon" href="favicon.ico?v=3" sizes="48x48">
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=3">
+    <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=3">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+    <!-- Korzystamy z głównego CSS, aby zachować spójność wizualną -->
+    <link rel="stylesheet" href="css/index.css?v=10">
+    
+    <style>
+        .links-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 15px;
+            margin-top: 25px;
+        }
+        .carrier-link-card {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            border-left: 5px solid var(--secondary);
+            border-radius: 12px;
+            padding: 20px;
+            text-decoration: none;
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            box-shadow: var(--shadow);
+            transition: var(--transition);
+        }
+        .carrier-link-card:hover {
+            transform: translateY(-3px);
+            border-left-color: var(--primary);
+            background: var(--input-bg);
+        }
+        .carrier-link-card strong {
+            font-size: 1.1rem;
+            color: var(--primary);
+        }
+        .carrier-link-card span {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container" style="max-width: 900px; padding-top: 40px; text-align: center;">
+        <span class="material-symbols-outlined" style="font-size: 4rem; color: var(--primary); margin-bottom: 15px;">shield</span>
+        <h1 style="justify-content: center; font-size: 2rem; margin-bottom: 15px; color: var(--text);">Tryb Ręczny i Linki Przewoźników</h1>
+        
+        <p style="color: var(--text-muted); font-size: 1rem; line-height: 1.6; max-width: 600px; margin: 0 auto 25px auto;">
+            Cenimy Twoją prywatność. Asystent Kas Biletowych działa w pełni również bez włączonej telemetrii diagnostycznej!<br><br>
+            Możesz w każdej chwili przejść do pełnej wersji Asystenta Kas (wyszukiwarka, godziny kas, rozkłady pociągów) lub skorzystać z poniższego wykazu oficjalnych stron przewoźników.
+        </p>
+
+        <a href="index.html" class="btn-sync" style="max-width: 380px; margin: 0 auto 35px auto; background: var(--primary); display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; min-height: 44px;">
+            <span class="material-symbols-outlined">arrow_back</span> Otwórz Asystenta Kas Biletowych
+        </a>
+
+        <div class="links-grid" id="linksContainer">
+            <!-- Linki wygenerują się tutaj przez JS -->
+        </div>
+    </div>
+
+    <!-- 1. PLIK KONFIGURACYJNY -->
+    <script src="env.js"></script>
+    <!-- 2. SKRYPT STRONY -->
+    <script src="js/odmowa.js"></script>
+</body>
+</html>
