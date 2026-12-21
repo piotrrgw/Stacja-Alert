@@ -2055,6 +2055,9 @@ function presentStationApproachAlertEffects(stationName, distanceKm, alertKey, i
                     try { navigator.vibrate([200, 100, 200, 350, 200, 100, 200, 350, 200, 100, 200]); } catch (e) {}
                 }
             }
+            if (typeof window.AkbNative.isTtsEnabled === 'function' && window.AkbNative.isTtsEnabled() && typeof window.AkbNative.speakApproachTest === 'function') {
+                window.AkbNative.speakApproachTest(stationName, 2700);
+            }
         }).catch(() => {
             window.playStationChime();
         });
@@ -11817,7 +11820,19 @@ window.locateTrainByGPS = async (silent = false) => {
                         if (typeof window.showStationApproachToast === 'function') {
                             window.showStationApproachToast(data.stationName, typeof data.distanceKm === 'number' ? data.distanceKm : 4.0);
                         }
-                        // Natywne powiadomienie z AkbTrackingService odtwarza już 3x ding-dong (brak podwójnego echa z JS)
+                        // Natywne powiadomienie z AkbTrackingService odtwarza już 3x ding-dong i lektor TTS (brak podwójnego echa z JS)
+                    },
+                    onStationArrival: function(data) {
+                        if (!data || !data.stationName) return;
+                        if (typeof window.dismissStationApproachToast === 'function') {
+                            window.dismissStationApproachToast();
+                        }
+                        const meters = (typeof data.distanceKm === 'number' && !isNaN(data.distanceKm))
+                            ? Math.max(0, Math.round(data.distanceKm * 1000))
+                            : 300;
+                        if (window.AkbNative && typeof window.AkbNative.showToast === 'function') {
+                            window.AkbNative.showToast('Wjazd na stację: ' + data.stationName + ' (~' + meters + ' m)', 4000);
+                        }
                     },
                     onStopped: function() {
                         try { sessionStorage.removeItem('AKB_NATIVE_GPS_ACTIVE'); } catch (e) {}
@@ -11832,7 +11847,8 @@ window.locateTrainByGPS = async (silent = false) => {
                 trainLabel: trainLabel,
                 trainKey: trainKey,
                 stops: nativeStops,
-                alertsEnabled: window.isStationApproachAlertsEnabled()
+                alertsEnabled: window.isStationApproachAlertsEnabled(),
+                ttsEnabled: (typeof window.AkbNative.isTtsEnabled === 'function') ? window.AkbNative.isTtsEnabled() : true
             });
 
             if (started) {

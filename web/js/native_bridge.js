@@ -4,7 +4,9 @@
 // - natywny przycisk Wstecz (modale -> podstrony -> podwójny wstecz do wyjścia),
 // - otwieranie linków zewnętrznych w Chrome Custom Tabs (@capacitor/browser),
 // - trwałą weryfikację uprawnień GPS oraz natywny odczyt LocationManager (bez gubienia zgody po history.html),
-// - natywną usługę pierwszoplanową GPS (najwyższy priorytet, ekran blokady) i 3-krotny gong ding-dong w tle,
+// - natywną usługę pierwszoplanową GPS (najwyższy priorytet, ekran blokady),
+// - 3-krotny gong zbliżania + opcjonalny lektor głosowy TTS („Zbliżasz się do stacji ...”),
+// - osobny gong wjazdu na stację w obrębie 500 m (pod tym samym przełącznikiem alarmu),
 // - przycisk wyjątku optymalizacji baterii w menu bocznym,
 // - synchronizację koloru paska stanu (@capacitor/status-bar / SystemBars),
 // - poprawne udostępnianie produkcyjnych linków (zamiast https://localhost).
@@ -12,6 +14,7 @@
 
 const PRODUCTION_WEB_ORIGIN = 'https://asystent-kas-biletowych.web.app';
 const STATION_ALERT_CHANNEL_ID = 'akb_station_alerts_v2';
+const TTS_ENABLED_STORAGE_KEY = 'AKB_TTS_APPROACH_ENABLED';
 
 function detectNativeCapacitor() {
     try {
@@ -42,7 +45,7 @@ let _backPressLastTs = 0;
 let _stationChannelReady = false;
 let _bridgeInitialized = false;
 let _bgTrackingListenersBound = false;
-let _bgTrackingCallbacks = { onLocation: null, onStationAlert: null, onStopped: null };
+let _bgTrackingCallbacks = { onLocation: null, onStationAlert: null, onStationArrival: null, onStopped: null };
 
 function showNativeToast(message, durationMs) {
     if (typeof document === 'undefined' || !document.body) return;
@@ -69,6 +72,91 @@ export function isNativeApp() {
 
 export function getProductionWebOrigin() {
     return PRODUCTION_WEB_ORIGIN;
+}
+
+export function isTtsEnabled() {
+    try {
+        const raw = localStorage.getItem(TTS_ENABLED_STORAGE_KEY);
+        if (raw === null) return true; // Domyślnie włączony przy aktywnym alarmie stacyjnym
+        return raw === 'true';
+    } catch (e) {
+        return true;
+    }
+}
+
+export async function setBackgroundTtsEnabled(enabled) {
+    const next = Boolean(enabled);
+    try { localStorage.setItem(TTS_ENABLED_STORAGE_KEY, next ? 'true' : 'false'); } catch (e) {}
+    if (!IS_NATIVE) return false;
+    const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+    if (!bgPlugin || typeof bgPlugin.setTtsEnabled !== 'function') return false;
+    try {
+        await bgPlugin.setTtsEnabled({ enabled: next });
+        return true;
+    } catch (err) {
+        return false;
+    }
+}
+
+export async function checkTtsStatus() {
+    if (!IS_NATIVE) return { available: false, status: 'web' };
+    const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+    if (!bgPlugin || typeof bgPlugin.checkTtsStatus !== 'function') {
+        return { available: false, status: 'unavailable' };
+    }
+    try {
+        return await bgPlugin.checkTtsStatus();
+    } catch (err) {
+        return { available: false, status: 'error' };
+    }
+}
+
+export async function openTtsInstall() {
+    if (!IS_NATIVE) return false;
+    const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+    if (!bgPlugin || typeof bgPlugin.openTtsInstall !== 'function') return false;
+    try {
+        const res = await bgPlugin.openTtsInstall();
+        return Boolean(res && res.opened);
+    } catch (err) {
+        return false;
+    }
+}
+
+export async function speakApproachTest(stationName, delayMs) {
+    if (!IS_NATIVE) return false;
+    const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+    if (!bgPlugin || typeof bgPlugin.speakApproachTest !== 'function') return false;
+    try {
+        const res = await bgPlugin.speakApproachTest({
+            stationName: String(stationName || 'Stacja Testowa'),
+            delayMs: typeof delayMs === 'number' ? delayMs : 2700
+        });
+        return Boolean(res && res.scheduled);
+    } catch (err) {
+        return false;
+    }
+}
+
+export async function testStationArrivalNotification(stationName) {
+    if (!IS_NATIVE) return false;
+    const bgPlugin = getCapPlugin('AkbBackgroundTracking');
+    if (!bgPlugin || typeof bgPlugin.postStationArrival !== 'function') return false;
+    try {
+        const granted = await requestNotificationPermission();
+        if (!granted) {
+            showNativeToast('Brak zgody na powiadomienia. Zezwól aplikacji w ustawieniach Androida.', 2800);
+            return false;
+        }
+        const res = await bgPlugin.postStationArrival({
+            stationName: String(stationName || 'STACJA TESTOWA'),
+            distanceKm: 0.25,
+            trainLabel: 'Test wjazdu (≤ 500 m)'
+        });
+        return Boolean(res && res.posted);
+    } catch (err) {
+        return false;
+    }
 }
 
 export function toShareableWebUrl(rawUrl) {
@@ -283,6 +371,7 @@ export async function setBackgroundTrackingCallbacks(cbs) {
     _bgTrackingCallbacks = {
         onLocation: typeof cbs.onLocation === 'function' ? cbs.onLocation : null,
         onStationAlert: typeof cbs.onStationAlert === 'function' ? cbs.onStationAlert : null,
+        onStationArrival: typeof cbs.onStationArrival === 'function' ? cbs.onStationArrival : null,
         onStopped: typeof cbs.onStopped === 'function' ? cbs.onStopped : null
     };
     if (!IS_NATIVE || _bgTrackingListenersBound) return;
@@ -299,6 +388,9 @@ export async function setBackgroundTrackingCallbacks(cbs) {
         });
         bgPlugin.addListener('stationAlertFired', function(data) {
             if (_bgTrackingCallbacks.onStationAlert) _bgTrackingCallbacks.onStationAlert(data);
+        });
+        bgPlugin.addListener('stationArrivalFired', function(data) {
+            if (_bgTrackingCallbacks.onStationArrival) _bgTrackingCallbacks.onStationArrival(data);
         });
         bgPlugin.addListener('trackingStopped', function(data) {
             if (_bgTrackingCallbacks.onStopped) _bgTrackingCallbacks.onStopped(data);
@@ -319,7 +411,8 @@ export async function startBackgroundTracking(options) {
             trainLabel: String(opts.trainLabel || 'Pociąg PKP IC'),
             trainKey: String(opts.trainKey || 'TRAIN'),
             stops: Array.isArray(opts.stops) ? opts.stops : [],
-            alertsEnabled: Boolean(opts.alertsEnabled)
+            alertsEnabled: Boolean(opts.alertsEnabled),
+            ttsEnabled: typeof opts.ttsEnabled === 'boolean' ? opts.ttsEnabled : isTtsEnabled()
         });
         return Boolean(res && res.started);
     } catch (err) {
@@ -526,52 +619,153 @@ function applyNativeUiTweaks() {
             }
         });
 
-        // Przycisk wyjątku optymalizacji baterii dla stabilnego śledzenia GPS w tle
-        const testAlertBtn = document.getElementById('btnTestStationAlert');
-        if (testAlertBtn && !document.getElementById('btnNativeBatteryOpt')) {
-            const batBtn = document.createElement('button');
-            batBtn.id = 'btnNativeBatteryOpt';
-            batBtn.type = 'button';
-            batBtn.className = 'menu-btn menu-btn-secondary';
-            batBtn.innerHTML =
-                '\x3Cspan class="material-symbols-outlined" id="nativeBatteryOptIcon" style="color:var(--warning); font-size:1.15rem;"\x3Ebattery_charging_full\x3C/span\x3E ' +
-                '\x3Cspan id="nativeBatteryOptLabel"\x3EPraca GPS w tle (Bateria): sprawdzanie...\x3C/span\x3E';
+        // 1. Przełącznik lektora TTS („Zbliżasz się do stacji ...”) tuż pod Alarmem stacyjnym
+        const alertsToggleBtn = document.getElementById('btnToggleStationAlerts');
+        if (alertsToggleBtn && !document.getElementById('btnToggleNativeTts')) {
+            const ttsBtn = document.createElement('button');
+            ttsBtn.id = 'btnToggleNativeTts';
+            ttsBtn.type = 'button';
+            ttsBtn.className = 'menu-btn menu-btn-secondary';
+            ttsBtn.innerHTML =
+                '\x3Cspan class="material-symbols-outlined" id="nativeTtsIcon" style="color:var(--primary); font-size:1.15rem;"\x3Erecord_voice_over\x3C/span\x3E ' +
+                '\x3Cspan id="nativeTtsLabel"\x3ELektor zbliżania (TTS): sprawdzanie...\x3C/span\x3E';
 
-            const refreshBatteryBtnUi = async function() {
-                const ignoring = await isIgnoringBatteryOptimizations();
-                const iconEl = document.getElementById('nativeBatteryOptIcon');
-                const labelEl = document.getElementById('nativeBatteryOptLabel');
+            let lastTtsStatus = { available: true, status: 'ready' };
+
+            const refreshTtsBtnUi = async function(checkEngine) {
+                if (checkEngine) {
+                    lastTtsStatus = await checkTtsStatus();
+                }
+                const enabled = isTtsEnabled();
+                const iconEl = document.getElementById('nativeTtsIcon');
+                const labelEl = document.getElementById('nativeTtsLabel');
+                if (lastTtsStatus && lastTtsStatus.status === 'missing_data') {
+                    if (iconEl) {
+                        iconEl.textContent = 'download';
+                        iconEl.style.color = 'var(--warning)';
+                    }
+                    if (labelEl) {
+                        labelEl.textContent = 'Lektor TTS: Pobierz głos polski (PL)';
+                    }
+                    return;
+                }
+                if (lastTtsStatus && lastTtsStatus.status === 'not_supported') {
+                    if (iconEl) {
+                        iconEl.textContent = 'voice_over_off';
+                        iconEl.style.color = 'var(--text-muted)';
+                    }
+                    if (labelEl) {
+                        labelEl.textContent = 'Lektor TTS: Brak obsługi języka PL';
+                    }
+                    return;
+                }
                 if (iconEl) {
-                    iconEl.textContent = ignoring ? 'verified_user' : 'battery_alert';
-                    iconEl.style.color = ignoring ? 'var(--open)' : 'var(--warning)';
+                    iconEl.textContent = enabled ? 'record_voice_over' : 'voice_over_off';
+                    iconEl.style.color = enabled ? 'var(--open)' : 'var(--text-muted)';
                 }
                 if (labelEl) {
-                    labelEl.textContent = ignoring
-                        ? 'Praca GPS w tle (Bateria): Bez ograniczeń'
-                        : 'Praca GPS w tle: Wyłącz ograniczenia baterii';
+                    labelEl.textContent = enabled
+                        ? 'Lektor zbliżania (TTS): WŁĄCZONY'
+                        : 'Lektor zbliżania (TTS): WYŁĄCZONY';
                 }
             };
 
-            batBtn.addEventListener('click', async function() {
-                const ignoring = await isIgnoringBatteryOptimizations();
-                if (ignoring) {
-                    showNativeToast('AKB działa już bez ograniczeń baterii — GPS i alarmy w tle są chronione.', 2600);
+            ttsBtn.addEventListener('click', async function() {
+                if (lastTtsStatus && lastTtsStatus.status === 'missing_data') {
+                    const opened = await openTtsInstall();
+                    showNativeToast(
+                        opened
+                            ? 'Otwieram pobieranie polskiego głosu TTS w ustawieniach Androida.'
+                            : 'Zainstaluj polski głos w: Ustawienia Androida → Zamiana tekstu na mowę.',
+                        3200
+                    );
                     return;
                 }
-                await requestIgnoreBatteryOptimizations();
-                setTimeout(refreshBatteryBtnUi, 800);
+                if (lastTtsStatus && lastTtsStatus.status === 'not_supported') {
+                    showNativeToast('Ten telefon nie ma silnika mowy dla języka polskiego (Google TTS).', 3200);
+                    return;
+                }
+                const next = !isTtsEnabled();
+                await setBackgroundTtsEnabled(next);
+                refreshTtsBtnUi(false);
+                if (next) {
+                    showNativeToast('Lektor TTS włączony — odczyta nazwę stacji po gongu zbliżania.', 2600);
+                    speakApproachTest('Stacja Testowa', 150);
+                } else {
+                    showNativeToast('Lektor TTS wyłączony — pozostają same gongi.', 2200);
+                }
             });
 
-            testAlertBtn.insertAdjacentElement('afterend', batBtn);
-            refreshBatteryBtnUi();
+            alertsToggleBtn.insertAdjacentElement('afterend', ttsBtn);
+            refreshTtsBtnUi(true);
+            window._refreshNativeTtsBtnUi = function() { refreshTtsBtnUi(false); };
+        }
 
-            const appPlugin = getCapPlugin('App');
-            if (appPlugin && typeof appPlugin.addListener === 'function') {
-                appPlugin.addListener('appStateChange', function(state) {
-                    if (state && state.isActive) refreshBatteryBtnUi();
+        // 2. Przycisk testu gongu wjazdu na stację (500 m) + przycisk wyjątku optymalizacji baterii
+        const testAlertBtn = document.getElementById('btnTestStationAlert');
+        if (testAlertBtn) {
+            if (!document.getElementById('btnTestStationArrival')) {
+                const arrivalTestBtn = document.createElement('button');
+                arrivalTestBtn.id = 'btnTestStationArrival';
+                arrivalTestBtn.type = 'button';
+                arrivalTestBtn.className = 'menu-btn menu-btn-info';
+                arrivalTestBtn.innerHTML =
+                    '\x3Cspan class="material-symbols-outlined"\x3Enotifications_active\x3C/span\x3E ' +
+                    '\x3Cspan\x3ETestuj gong wjazdu na stację (500 m)\x3C/span\x3E';
+                arrivalTestBtn.addEventListener('click', async function() {
+                    arrivalTestBtn.disabled = true;
+                    await testStationArrivalNotification('STACJA TESTOWA');
+                    setTimeout(function() { arrivalTestBtn.disabled = false; }, 1600);
                 });
+                testAlertBtn.insertAdjacentElement('afterend', arrivalTestBtn);
             }
-            window.addEventListener('focus', refreshBatteryBtnUi);
+
+            const anchorAfterTests = document.getElementById('btnTestStationArrival') || testAlertBtn;
+            if (!document.getElementById('btnNativeBatteryOpt')) {
+                const batBtn = document.createElement('button');
+                batBtn.id = 'btnNativeBatteryOpt';
+                batBtn.type = 'button';
+                batBtn.className = 'menu-btn menu-btn-secondary';
+                batBtn.innerHTML =
+                    '\x3Cspan class="material-symbols-outlined" id="nativeBatteryOptIcon" style="color:var(--warning); font-size:1.15rem;"\x3Ebattery_charging_full\x3C/span\x3E ' +
+                    '\x3Cspan id="nativeBatteryOptLabel"\x3EPraca GPS w tle (Bateria): sprawdzanie...\x3C/span\x3E';
+
+                const refreshBatteryBtnUi = async function() {
+                    const ignoring = await isIgnoringBatteryOptimizations();
+                    const iconEl = document.getElementById('nativeBatteryOptIcon');
+                    const labelEl = document.getElementById('nativeBatteryOptLabel');
+                    if (iconEl) {
+                        iconEl.textContent = ignoring ? 'verified_user' : 'battery_alert';
+                        iconEl.style.color = ignoring ? 'var(--open)' : 'var(--warning)';
+                    }
+                    if (labelEl) {
+                        labelEl.textContent = ignoring
+                            ? 'Praca GPS w tle (Bateria): Bez ograniczeń'
+                            : 'Praca GPS w tle: Wyłącz ograniczenia baterii';
+                    }
+                };
+
+                batBtn.addEventListener('click', async function() {
+                    const ignoring = await isIgnoringBatteryOptimizations();
+                    if (ignoring) {
+                        showNativeToast('AKB działa już bez ograniczeń baterii — GPS i alarmy w tle są chronione.', 2600);
+                        return;
+                    }
+                    await requestIgnoreBatteryOptimizations();
+                    setTimeout(refreshBatteryBtnUi, 800);
+                });
+
+                anchorAfterTests.insertAdjacentElement('afterend', batBtn);
+                refreshBatteryBtnUi();
+
+                const appPlugin = getCapPlugin('App');
+                if (appPlugin && typeof appPlugin.addListener === 'function') {
+                    appPlugin.addListener('appStateChange', function(state) {
+                        if (state && state.isActive) refreshBatteryBtnUi();
+                    });
+                }
+                window.addEventListener('focus', refreshBatteryBtnUi);
+            }
         }
     };
 
@@ -634,6 +828,12 @@ const nativeApi = {
     startBackgroundTracking: startBackgroundTracking,
     stopBackgroundTracking: stopBackgroundTracking,
     setBackgroundAlertsEnabled: setBackgroundAlertsEnabled,
+    isTtsEnabled: isTtsEnabled,
+    setBackgroundTtsEnabled: setBackgroundTtsEnabled,
+    checkTtsStatus: checkTtsStatus,
+    openTtsInstall: openTtsInstall,
+    speakApproachTest: speakApproachTest,
+    testStationArrivalNotification: testStationArrivalNotification,
     markNativeStationAlerted: markNativeStationAlerted,
     isIgnoringBatteryOptimizations: isIgnoringBatteryOptimizations,
     requestIgnoreBatteryOptimizations: requestIgnoreBatteryOptimizations,
