@@ -58,9 +58,11 @@ runCmd('zip', ['-r', '-q', otaZipPath, '.'], { cwd: DIST_WEB_DIR });
 const otaSha256 = sha256File(otaZipPath);
 const otaSizeKb = (fs.statSync(otaZipPath).size / 1024).toFixed(1);
 
-// 3. Wygeneruj dist-apk/update-manifest.json dla AppUpdaterPlugin (GitHub Releases)
+// 3. Wygeneruj stały alias StacjaAlert-latest.apk (zawsze ten sam link do pobrania) + dist-apk/update-manifest.json
 const suffix = buildType === 'debug' ? '-debug' : '';
 const apkFilename = `StacjaAlert-v${meta.versionClean}-b${meta.build}${suffix}.apk`;
+const latestApkPath = path.join(DIST_APK_DIR, 'StacjaAlert-latest.apk');
+fs.copyFileSync(path.join(DIST_APK_DIR, apkFilename), latestApkPath);
 const releaseBaseUrl = `https://github.com/${meta.githubRepo}/releases/latest/download`;
 
 const manifest = {

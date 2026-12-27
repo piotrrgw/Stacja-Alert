@@ -4029,32 +4029,65 @@ window.handleDutyAutoCompleted = (reason, stationName) => {
 window.checkForegroundHybridDutyCompletion = (liveStations, delayData) => {
     const duty = window.getActiveDuty();
     if (!duty || !duty.toStation) return;
-    // Zapobiegaj natychmiastowemu wyłączeniu w ciągu pierwszych 20 s od startu (np. wybór starego kursu w teście)
+    // Zapobiegaj natychmiastowemu wyłączeniu w ciągu pierwszych 20 s od startu
     if (duty.startedAt && (Date.now() - duty.startedAt < 20000)) return;
     if (String(window._currentActiveTrainNumber || '').trim() !== String(duty.trainNum || '').trim()) return;
 
     const targetNorm = String(duty.toStation).toUpperCase().trim().replace(/\s+/g, ' ');
-    const stLower = String((delayData && delayData.status) || '').toLowerCase();
-    if (duty.toStationIsTerminal && (stLower === 'completed' || stLower === 'finished' || stLower === 'terminated')) {
-        window.handleDutyAutoCompleted('plk_completed', duty.toStation);
+
+    // VETO GPS: jeśli mamy świeżą pozycję GPS (< 3 min) i pociąg znajduje się > 3.0 km przed stacją DO,
+    // NIE kończymy obsługi przedwcześnie na podstawie samego opóźnienia/statusu PLK!
+    let gpsDistToEndKm = null;
+    if (window._lastTrainGpsFix && (Date.now() - window._lastTrainGpsFix.time) < 3 * 60 * 1000 && Array.isArray(window._cachedStationList)) {
+        const endDict = window._cachedStationList.find(s => s && s.stacja && String(s.stacja).toUpperCase().trim().replace(/\s+/g, ' ') === targetNorm);
+        if (endDict) {
+            const eLat = endDict.lokalizacja_gps ? (endDict.lokalizacja_gps.latitude !== undefined ? endDict.lokalizacja_gps.latitude : endDict.lokalizacja_gps._lat) : endDict.lat;
+            const eLng = endDict.lokalizacja_gps ? (endDict.lokalizacja_gps.longitude !== undefined ? endDict.lokalizacja_gps.longitude : endDict.lokalizacja_gps._long) : endDict.lng;
+            if (typeof eLat === 'number' && typeof eLng === 'number' && !isNaN(eLat) && !isNaN(eLng)) {
+                gpsDistToEndKm = getDistance(window._lastTrainGpsFix.lat, window._lastTrainGpsFix.lng, eLat, eLng);
+            }
+        }
+    }
+    if (gpsDistToEndKm !== null && gpsDistToEndKm > 3.0) {
         return;
     }
 
-    if (!Array.isArray(liveStations) || liveStations.length === 0) return;
-    const matched = liveStations.find(st => {
-        if (!st) return false;
-        const nm = String(st.stationName || st.name || st.n || '').toUpperCase().trim().replace(/\s+/g, ' ');
-        return nm === targetNorm;
-    });
-    if (!matched) return;
+    const stLower = String((delayData && delayData.status) || '').toLowerCase();
+    const matched = Array.isArray(liveStations)
+        ? liveStations.find(st => {
+            if (!st) return false;
+            const nm = String(st.stationName || st.name || st.n || '').toUpperCase().trim().replace(/\s+/g, ' ');
+            return nm === targetNorm;
+        })
+        : null;
 
-    const hasActualDep = Boolean(matched.actualDeparture || matched.ad);
-    const hasActualArr = Boolean(matched.actualArrival || matched.aa);
-    if (hasActualDep) {
+    // KRYTYCZNE: PLK wypełnia actualArrival (aa) i actualDeparture (ad) również PROGNOZAMI dla przyszłych stacji!
+    // Wyłącznie isConfirmed === true (cf == 1) oznacza faktyczne odhaczenie stacji w wykonaniu pociągu.
+    const isEndConfirmed = Boolean(matched && matched.isConfirmed === true);
+
+    if (duty.toStationIsTerminal && (stLower === 'completed' || stLower === 'finished' || stLower === 'terminated')) {
+        if (isEndConfirmed || (gpsDistToEndKm !== null && gpsDistToEndKm <= 3.0)) {
+            window.handleDutyAutoCompleted('plk_completed', duty.toStation);
+        }
+        return;
+    }
+
+    if (!matched || !isEndConfirmed) return;
+
+    const nowMs = Date.now();
+    const hasConfirmedDep = Boolean(matched.actualDeparture || matched.ad);
+    const depMs = hasConfirmedDep ? Date.parse(matched.actualDeparture || matched.ad) : NaN;
+    const depNotInFuture = isNaN(depMs) || depMs <= (nowMs + 5 * 60 * 1000);
+
+    if (!duty.toStationIsTerminal && hasConfirmedDep && depNotInFuture) {
         window.handleDutyAutoCompleted('plk_departure', duty.toStation);
         return;
     }
-    if (hasActualArr && duty.toStationIsTerminal) {
+
+    const hasConfirmedArr = Boolean(matched.actualArrival || matched.aa);
+    const arrMs = hasConfirmedArr ? Date.parse(matched.actualArrival || matched.aa) : NaN;
+    const arrNotInFuture = isNaN(arrMs) || arrMs <= (nowMs + 5 * 60 * 1000);
+    if (duty.toStationIsTerminal && hasConfirmedArr && arrNotInFuture) {
         window.handleDutyAutoCompleted('plk_arrival', duty.toStation);
     }
 };

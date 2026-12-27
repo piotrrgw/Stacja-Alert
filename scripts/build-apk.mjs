@@ -117,9 +117,9 @@ runCmd(process.execPath, [path.join(REPO_ROOT, 'scripts', 'prepare-web.mjs')], {
 // 2. Zsynchronizuj zasoby web i pluginy Capacitora do android/app/src/main/assets/public
 runCmd(process.execPath, [path.join(REPO_ROOT, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor'), 'sync', 'android'], { cwd: REPO_ROOT, env });
 
-// 3. Usuń ewentualne duplikaty iCloud Drive ("* 2.png" itp.) z katalogów build/ przed uruchomieniem Gradle
-const cleanedConflicts = cleanConflictDuplicates(path.join(ANDROID_DIR, 'app', 'build'))
-    + cleanConflictDuplicates(path.join(ANDROID_DIR, 'build'));
+// 3. Usuń ewentualne duplikaty iCloud Drive ("* 2.png", "config 2.xml" itp.) przed uruchomieniem Gradle
+const cleanedConflicts = cleanConflictDuplicates(ANDROID_DIR)
+    + cleanConflictDuplicates(path.join(REPO_ROOT, 'node_modules', '@capacitor'));
 if (cleanedConflicts > 0) {
     console.log(`[build-apk] Usunięto ${cleanedConflicts} duplikatów iCloud z katalogu build/.`);
 }

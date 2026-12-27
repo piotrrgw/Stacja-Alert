@@ -509,16 +509,7 @@ public class StationTrackingPlugin extends Plugin {
 
     @PluginMethod
     public void stopTracking(PluginCall call) {
-        Context ctx = getContext();
-        try {
-            Intent intent = new Intent(ctx, StationTrackingService.class);
-            intent.setAction(StationTrackingService.ACTION_STOP);
-            if (StationTrackingService.isRunning()) {
-                ctx.startService(intent);
-            } else {
-                ctx.stopService(intent);
-            }
-        } catch (Exception ignored) {}
+        StationTrackingService.requestStopNow(getContext());
         JSObject res = new JSObject();
         res.put("stopped", true);
         call.resolve(res);

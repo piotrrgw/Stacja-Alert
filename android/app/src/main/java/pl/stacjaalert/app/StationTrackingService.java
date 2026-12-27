@@ -375,6 +375,33 @@ public class StationTrackingService extends Service {
     private final Set<String> arrivedStations = new HashSet<>();
     private boolean initialFixProcessed = false;
 
+    private static volatile StationTrackingService activeServiceInstance = null;
+
+    public static void requestStopNow(Context ctx) {
+        StationTrackingService inst = activeServiceInstance;
+        if (inst != null) {
+            inst.mainHandler.post(() -> inst.stopTrackingAndSelf(false));
+        }
+        running = false;
+        activeTrainKey = "";
+        activeTrainLabel = "";
+        activeFromStation = "";
+        activeToStation = "";
+        if (ctx != null) {
+            try {
+                ctx.stopService(new Intent(ctx, StationTrackingService.class));
+            } catch (Exception ignored) {}
+            try {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.cancel(NOTIFICATION_ID_TRACKING);
+                    nm.cancel(NOTIFICATION_ID_ALERT);
+                    nm.cancel(NOTIFICATION_ID_ARRIVAL);
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
     // Stan hybrydowego zakończenia obsługi
     private boolean arrivedAtDutyEnd = false;
     private long arrivedAtDutyEndMs = 0L;
@@ -386,6 +413,8 @@ public class StationTrackingService extends Service {
     private boolean plkEndActualDeparture = false;
     private boolean plkTrainCompleted = false;
     private long plkTrainCompletedDetectedMs = 0L;
+    private double lastKnownDistToDutyEndKm = Double.NaN;
+    private long lastKnownDistToDutyEndMs = 0L;
 
     private double lastFixLat = Double.NaN;
     private double lastFixLng = Double.NaN;
@@ -429,6 +458,7 @@ public class StationTrackingService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        activeServiceInstance = this;
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         ensureChannels(this);
     }
@@ -574,6 +604,8 @@ public class StationTrackingService extends Service {
         plkEndActualDeparture = false;
         plkTrainCompleted = false;
         plkTrainCompletedDetectedMs = 0L;
+        lastKnownDistToDutyEndKm = Double.NaN;
+        lastKnownDistToDutyEndMs = 0L;
     }
 
     private void startForegroundSafely(Notification notification) {
@@ -719,6 +751,9 @@ public class StationTrackingService extends Service {
 
     @Override
     public void onDestroy() {
+        if (activeServiceInstance == this) {
+            activeServiceInstance = null;
+        }
         running = false;
         activeTrainKey = "";
         activeTrainLabel = "";
@@ -998,10 +1033,23 @@ public class StationTrackingService extends Service {
         if (!running || toStation == null || toStation.isEmpty()) return;
         long now = System.currentTimeMillis();
 
+        if (!Double.isNaN(distToDutyEndKm)) {
+            lastKnownDistToDutyEndKm = distToDutyEndKm;
+            lastKnownDistToDutyEndMs = now;
+        }
+
+        double effectiveDistKm = !Double.isNaN(distToDutyEndKm)
+            ? distToDutyEndKm
+            : ((now - lastKnownDistToDutyEndMs) <= 180_000L ? lastKnownDistToDutyEndKm : Double.NaN);
+
+        // Veto GPS: jeśli mamy świeży odczyt GPS i jesteśmy ponad 3 km od stacji DO (i jeszcze na nią nie wjechaliśmy),
+        // NIE wolno automatycznie kończyć obsługi na podstawie samego PLK (chroni przed błędem/prognozą z PLK).
+        boolean gpsVetoesPlkOnly = !arrivedAtDutyEnd && !Double.isNaN(effectiveDistKm) && effectiveDistKm > 3.0;
+
         // Śledź postój / oddalenie po wjeździe na stację końcową obsługi
         if (arrivedAtDutyEnd) {
             boolean isSlowOrUnknown = Float.isNaN(speedKmh) || speedKmh < 5.0f;
-            boolean leftEndStationAfterArrival = !Double.isNaN(distToDutyEndKm) && distToDutyEndKm > 1.2;
+            boolean leftEndStationAfterArrival = !Double.isNaN(effectiveDistKm) && effectiveDistKm > 1.2;
             if (isSlowOrUnknown || leftEndStationAfterArrival) {
                 if (stationaryAtDutyEndSinceMs == 0L) {
                     stationaryAtDutyEndSinceMs = now;
@@ -1011,24 +1059,26 @@ public class StationTrackingService extends Service {
             }
         }
 
-        // 1. Hybryda GPS + PLK (najpewniejszy sygnał): wjazd <= 500 m + actualArrival w PLK + 75s bufor na wyhamowanie
+        // 1. Hybryda GPS + PLK (najpewniejszy sygnał): wjazd <= 500 m + potwierdzone (cf=1) actualArrival w PLK + 75s bufor na wyhamowanie
         if (arrivedAtDutyEnd && plkEndActualArrival && (now - arrivedAtDutyEndMs) >= HYBRID_DWELL_GRACE_MS) {
             completeDutyAndStop("hybrid_gps_plk");
             return;
         }
 
-        // 2. Tylko PLK (dworzec podziemny / brak GPS):
-        if (!toStationIsTerminal && plkEndActualDeparture) {
-            completeDutyAndStop("plk_departed_end");
-            return;
-        }
-        if (toStationIsTerminal && plkTrainCompleted && plkTrainCompletedDetectedMs > 0L && (now - plkTrainCompletedDetectedMs) >= 90_000L) {
-            completeDutyAndStop("plk_completed");
-            return;
-        }
-        if (plkEndActualArrival && plkEndActualArrivalDetectedMs > 0L && (now - plkEndActualArrivalDetectedMs) >= PLK_ONLY_ARRIVAL_GRACE_MS) {
-            completeDutyAndStop("plk_arrived_grace");
-            return;
+        // 2. Tylko PLK (dworzec podziemny / brak GPS — wyłączone gdy świeży GPS mówi, że jesteśmy > 3 km przed stacją DO!):
+        if (!gpsVetoesPlkOnly) {
+            if (!toStationIsTerminal && plkEndActualDeparture) {
+                completeDutyAndStop("plk_departed_end");
+                return;
+            }
+            if (toStationIsTerminal && plkTrainCompleted && plkTrainCompletedDetectedMs > 0L && (now - plkTrainCompletedDetectedMs) >= 90_000L) {
+                completeDutyAndStop("plk_completed");
+                return;
+            }
+            if (plkEndActualArrival && plkEndActualArrivalDetectedMs > 0L && (now - plkEndActualArrivalDetectedMs) >= PLK_ONLY_ARRIVAL_GRACE_MS) {
+                completeDutyAndStop("plk_arrived_grace");
+                return;
+            }
         }
 
         // 3. Tylko GPS offline (brak sieci / awaria PLK): 5 min postoju na stacji końcowej po wjeździe <= 500 m
@@ -1038,7 +1088,7 @@ public class StationTrackingService extends Service {
         }
 
         // Odpytuj lekki dokument PLK tylko w strefie końcowej (< 15 km od stacji DO lub blisko planowego przyjazdu)
-        boolean inEndZoneByGps = arrivedAtDutyEnd || (!Double.isNaN(distToDutyEndKm) && distToDutyEndKm <= PLK_POLL_DISTANCE_KM);
+        boolean inEndZoneByGps = arrivedAtDutyEnd || (!Double.isNaN(effectiveDistKm) && effectiveDistKm <= PLK_POLL_DISTANCE_KM);
         boolean inEndZoneByTime = toStationPlannedArrivalMs > 0L && now >= (toStationPlannedArrivalMs - 10L * 60L * 1000L);
         if ((inEndZoneByGps || inEndZoneByTime) && !plkCheckInFlight && (now - lastPlkCheckMs) >= PLK_POLL_INTERVAL_MS) {
             triggerBackgroundPlkExecutionCheck();
@@ -1108,10 +1158,16 @@ public class StationTrackingService extends Service {
                                     if (sf == null) continue;
                                     String stName = normalizeStationName(readFirestoreString(sf, "n"));
                                     if (stName.equals(targetEndNorm)) {
-                                        String aa = readFirestoreString(sf, "aa");
-                                        String ad = readFirestoreString(sf, "ad");
-                                        if (!aa.isEmpty()) foundArr = true;
-                                        if (!ad.isEmpty()) foundDep = true;
+                                        // KRYTYCZNE: PLK wypełnia aa/ad również prognozami dla PRZYSZŁYCH stacji!
+                                        // Wyłącznie cf == 1 (isConfirmed) oznacza faktycznie potwierdzone wykonanie stacji.
+                                        boolean isConfirmed = readFirestoreBoolOrOne(sf, "cf");
+                                        if (isConfirmed) {
+                                            String aa = readFirestoreString(sf, "aa");
+                                            String ad = readFirestoreString(sf, "ad");
+                                            if (!aa.isEmpty()) foundArr = true;
+                                            if (!ad.isEmpty()) foundDep = true;
+                                            if (aa.isEmpty() && ad.isEmpty()) foundArr = true;
+                                        }
                                     }
                                 }
                             }
@@ -1154,6 +1210,22 @@ public class StationTrackingService extends Service {
         if (f.has("stringValue")) return f.optString("stringValue", "").trim();
         if (f.has("integerValue")) return f.optString("integerValue", "").trim();
         return "";
+    }
+
+    private static boolean readFirestoreBoolOrOne(JSONObject fields, String key) {
+        if (fields == null) return false;
+        JSONObject f = fields.optJSONObject(key);
+        if (f == null) return false;
+        if (f.has("booleanValue")) return f.optBoolean("booleanValue", false);
+        if (f.has("integerValue")) {
+            String iv = f.optString("integerValue", "").trim();
+            return "1".equals(iv);
+        }
+        if (f.has("stringValue")) {
+            String sv = f.optString("stringValue", "").trim().toLowerCase(Locale.ROOT);
+            return "1".equals(sv) || "true".equals(sv);
+        }
+        return false;
     }
 
     private static int computeDelayBucket(String trainNumRaw) {
