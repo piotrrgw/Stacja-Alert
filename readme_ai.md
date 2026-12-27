@@ -40,7 +40,7 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
   - **APK:** pobiera `StacjaAlert-vX.Y.Z-bN.apk`, sprawdza `canRequestPackageInstalls()` i otwiera instalator przez `FileProvider`.
 
 ## 4. Warstwa webowa (`web/`)
-- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.0"`, `APP_BUILD="1"`, `NATIVE_VERSION_CODE=1`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
+- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.1"`, `APP_BUILD="2"`, `NATIVE_VERSION_CODE=1`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
 - `web/index.html` + `web/js/index.js` + `web/css/index.css`:
   - Ekran startowy **Konfiguracja obsługi (`#dutySetupPanel`)** gdy brak aktywnej obsługi w `SA_ACTIVE_DUTY_V1`.
   - Bezpośredni widok trasy + `#activeDutyBanner` (odcinek `OD → DO`, przełącznik pełnej trasy, przycisk zakończenia) gdy obsługa jest aktywna.
