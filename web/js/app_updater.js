@@ -185,13 +185,16 @@ export async function silentCheckGitHubUpdateOnBoot() {
     if (!isNativeApp()) return null;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
     try {
-        const lastTs = parseInt(localStorage.getItem(LAST_SILENT_CHECK_KEY) || '0', 10);
-        if (lastTs > 0 && (Date.now() - lastTs) < SILENT_CHECK_INTERVAL_MS) return null;
+        if (sessionStorage.getItem('SA_GH_CHECKED_THIS_SESSION') === '1') {
+            const lastTs = parseInt(localStorage.getItem(LAST_SILENT_CHECK_KEY) || '0', 10);
+            if (lastTs > 0 && (Date.now() - lastTs) < SILENT_CHECK_INTERVAL_MS) return null;
+        }
     } catch (e) {}
 
     const bridge = getNativeBridge();
     if (!bridge || typeof bridge.checkGitHubUpdate !== 'function') return null;
     try {
+        sessionStorage.setItem('SA_GH_CHECKED_THIS_SESSION', '1');
         localStorage.setItem(LAST_SILENT_CHECK_KEY, String(Date.now()));
     } catch (e) {}
 
@@ -345,6 +348,11 @@ export function initAppUpdater() {
         window.silentCheckGitHubUpdateOnBoot = silentCheckGitHubUpdateOnBoot;
     }
     showJustUpdatedNoticeIfNeeded();
+}
+
+// Automatyczna rejestracja przy załadowaniu modułu (import './app_updater.js')
+if (typeof window !== 'undefined') {
+    initAppUpdater();
 }
 
 export default {

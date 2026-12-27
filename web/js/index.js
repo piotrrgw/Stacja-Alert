@@ -139,6 +139,9 @@ window.resetDefaultSettings = function() {
     if (typeof window.updateStationAlertsMenuButton === 'function') {
         window.updateStationAlertsMenuButton();
     }
+    if (typeof window.refreshPermissionsReadinessUi === 'function') {
+        window.refreshPermissionsReadinessUi(false);
+    }
     if (typeof window.dismissStationApproachToast === 'function') {
         window.dismissStationApproachToast();
     }
@@ -2759,21 +2762,14 @@ window.renderSystemAndBirthdayAnnouncements = function(data) {
         window._partyTimerInterval = null;
     }
 
-    if (data.disableAkbData === true || data.disableTrainsIc === true) {
-        let alertMsg = '';
-        if (data.disableAkbData && data.disableTrainsIc) {
-            alertMsg = 'Trwają prace serwisowe. Dostęp do \x3Cstrong\x3EBaz Kas i Pociągów\x3C/strong\x3E został czasowo zablokowany. Aplikacja pracuje wyłącznie w bezpiecznym trybie offline.';
-        } else if (data.disableAkbData) {
-            alertMsg = 'Trwają prace serwisowe. Dostęp do \x3Cstrong\x3EBazy Kas i Stacji\x3C/strong\x3E został czasowo zablokowany (korzystasz z danych z trybu offline).';
-        } else if (data.disableTrainsIc) {
-            alertMsg = 'Trwają prace serwisowe. Dostęp do \x3Cstrong\x3EBazy Rozkładów Pociągów\x3C/strong\x3E został czasowo zablokowany (korzystasz z danych z trybu offline).';
-        }
-
+    // W Stacja Alert nie wyświetlamy ogłoszeń dotyczących kas biletowych z bazy AKB.
+    if (data.disableTrainsIc === true) {
         const alertDiv = document.createElement('div');
         alertDiv.style.cssText = 'padding: 15px; border-radius: 12px; display: flex; align-items: center; gap: 12px; background: rgba(245, 158, 11, 0.15); border: 1px solid var(--warning); color: var(--warning); box-shadow: var(--shadow); line-height: 1.4; font-size: 0.95rem; margin-bottom: 10px;';
-        alertDiv.innerHTML = '\x3Cspan class="material-symbols-outlined" style="font-size: 2rem; flex-shrink: 0;"\x3Eengineering\x3C/span\x3E \x3Cdiv\x3E' + alertMsg + '\x3C/div\x3E';
+        alertDiv.innerHTML = '\x3Cspan class="material-symbols-outlined" style="font-size: 2rem; flex-shrink: 0;"\x3Eengineering\x3C/span\x3E \x3Cdiv\x3ETrwają prace serwisowe bazy rozkładów pociągów. Aplikacja pracuje na pamięci podręcznej.\x3C/div\x3E';
         container.appendChild(alertDiv);
     }
+    return;
 
     const now = Date.now();
     const currentYear = new Date().getFullYear();
@@ -3411,6 +3407,9 @@ window.updateStats = () => {
     }
     if (typeof window.updateStationAlertsMenuButton === 'function') {
         window.updateStationAlertsMenuButton();
+    }
+    if (typeof window.refreshPermissionsReadinessUi === 'function') {
+        window.refreshPermissionsReadinessUi(false);
     }
     const lastSyncStr = localStorage.getItem(SYNC_KEY + '_TIMESTAMP');
     let ttlStr = localStorage.getItem(SYNC_KEY + '_TTL');
@@ -12697,6 +12696,9 @@ function bootApplication() {
     }
     if (typeof window.updateStationAlertsMenuButton === 'function') {
         window.updateStationAlertsMenuButton();
+    }
+    if (typeof window.refreshPermissionsReadinessUi === 'function') {
+        window.refreshPermissionsReadinessUi(false);
     }
     if (!hasValidUserSection()) {
         window.openSectionModal();
