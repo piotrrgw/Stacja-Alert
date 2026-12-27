@@ -3086,36 +3086,8 @@ window.checkDbVersion = async function(forceFresh = false) {
                 '\x3C/div\x3E';
                 return null;
             }
-            if (data.minAppVersion) {
-                const currentVerScore = parseVersion(window.APP_VERSION);
-                const minVerScore = parseVersion(data.minAppVersion);
-                if (currentVerScore < minVerScore) {
-                    document.body.innerHTML = '\x3Cdiv style="display:flex; flex-direction:column; justify-content:center; align-items:center; height:100vh; text-align:center; padding: 30px; background: var(--bg-gradient); color: var(--text);"\x3E' +
-                        '\x3Cspan class="material-symbols-outlined" style="font-size: 5rem; color: var(--warning); margin-bottom: 20px;"\x3Eupdate\x3C/span\x3E' +
-                        '\x3Ch1 style="color: var(--text-main); margin-bottom: 10px;"\x3EWymagana aktualizacja\x3C/h1\x3E' +
-                        '\x3Cp style="color: var(--text-muted); font-size: 1.1rem; line-height: 1.6; max-width: 500px;"\x3E' +
-                            'Twoja wersja aplikacji (' + escapeHTML(window.APP_VERSION) + ') jest już nieobsługiwana.\x3Cbr\x3E' +
-                            'Wymagana jest wersja: \x3Cstrong\x3E' + escapeHTML(data.minAppVersion) + '\x3C/strong\x3E.' +
-                        '\x3C/p\x3E' +
-                        '\x3Cp style="font-size: 0.9rem; color: var(--primary); margin-bottom: 30px; max-width: 480px; line-height: 1.45;"\x3EKliknij poniższy przycisk, aby wyczyścić pamięć aplikacji (HTML, JS, CSS) i pobrać nową wersję — Twoje zapisane bazy pozostaną nienaruszone.\x3C/p\x3E' +
-                        '\x3Cbutton class="btn-sync" data-min-version="' + escapeHTML(data.minAppVersion) + '" onclick="window.checkAndUpdateApp({ force: true, targetVersion: this.dataset.minVersion, triggerBtn: this })" style="max-width: 320px; min-height: 48px; background: var(--open, #10b981); display: inline-flex; align-items: center; justify-content: center; gap: 8px;"\x3E\x3Cspan class="material-symbols-outlined"\x3Esystem_update\x3C/span\x3E Aktualizacja\x3C/button\x3E' +
-                    '\x3C/div\x3E';
-                    return null; 
-                }
-            }
-
-            // Miękka aktualizacja (Baner PWA)
-            if (data.latestAppVersion) {
-                const currentVerScore = parseVersion(window.APP_VERSION);
-                const latestVerScore = parseVersion(data.latestAppVersion);
-                
-                if (currentVerScore < latestVerScore) {
-                    const appUpdateBanner = document.getElementById('updateBanner');
-                    if (appUpdateBanner) {
-                        appUpdateBanner.style.display = 'flex';
-                    }
-                }
-            }
+            // Wersjonowanie Stacja Alert jest niezależne od AKB (v4.x) i odbywa się przez GitHub Releases (update-manifest.json).
+            // Pola data.minAppVersion / data.latestAppVersion z system/db_status dotyczą webowego Asystenta Kas Biletowych i są tu pomijane.
 
             if (data.kasyTtlMin) localStorage.setItem('AKB_CFG_KASY_MIN', data.kasyTtlMin);
             if (data.kasyTtlMax) localStorage.setItem('AKB_CFG_KASY_MAX', data.kasyTtlMax);
