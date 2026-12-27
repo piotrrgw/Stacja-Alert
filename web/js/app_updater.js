@@ -281,21 +281,23 @@ export async function checkAndUpdateApp(options) {
         if (menuOverlay) menuOverlay.classList.remove('active');
 
         if (isOta) {
-            showOrUpdateOverlay('Pobieranie paczki OTA z GitHub Releases...', 35, badgeStr + ' • OTA');
-            const otaRes = await bridge.applyGitHubOtaUpdate(
-                checkRes.webBundleUrl,
-                checkRes.webBundleSha256 || '',
-                checkRes.build || (curBuild + 1)
-            );
-            if (!otaRes || !otaRes.ok) {
+            showOrUpdateOverlay('Pobieranie paczki OTA z GitHub Releases...', 15, badgeStr + ' • OTA');
+            const otaRes = await bridge.applyGitHubOtaUpdate(checkRes, function(prog) {
+                if (!prog) return;
+                const pctVal = (typeof prog.percent === 'number') ? prog.percent : 40;
+                const msgVal = prog.message || 'Pobieranie aktualizacji OTA...';
+                showOrUpdateOverlay(msgVal, pctVal, badgeStr + ' • OTA');
+            });
+            if (!otaRes || (!otaRes.applied && !otaRes.ok)) {
                 hideOverlay();
                 showUpdaterToast('Błąd aktualizacji OTA: ' + ((otaRes && otaRes.error) || 'nieznany błąd'), 'error', 5200);
                 return;
             }
             showOrUpdateOverlay('Zastosowano aktualizację OTA. Przeładowuję Stacja Alert...', 100, badgeStr + ' • OTA');
+            // AppUpdaterPlugin.java sam wywołuje bridge.setServerBasePath(...) co przeładowuje WebView na nową paczkę OTA.
             setTimeout(function() {
-                window.location.reload();
-            }, 900);
+                hideOverlay();
+            }, 3500);
             return;
         }
 
@@ -305,21 +307,21 @@ export async function checkAndUpdateApp(options) {
             return;
         }
 
-        showOrUpdateOverlay('Pobieranie nowej wersji APK z GitHub Releases...', 45, badgeStr + ' • APK');
-        const apkRes = await bridge.downloadAndInstallGitHubApk(checkRes.apkUrl, checkRes.version || '');
+        showOrUpdateOverlay('Pobieranie nowej wersji APK z GitHub Releases...', 15, badgeStr + ' • APK');
+        const apkRes = await bridge.downloadAndInstallGitHubApk(checkRes, function(prog) {
+            if (!prog) return;
+            const pctVal = (typeof prog.percent === 'number') ? prog.percent : 45;
+            const msgVal = prog.message || 'Pobieranie nowej wersji APK...';
+            showOrUpdateOverlay(msgVal, pctVal, badgeStr + ' • APK');
+        });
         hideOverlay();
 
         if (apkRes && apkRes.needsInstallPermission) {
-            const goSettings = window.confirm(
-                'Android wymaga jednorazowej zgody „Instalowanie nieznanych aplikacji” dla Stacja Alert, aby wgrać aktualizację.\n\nOtworzyć ustawienia tego uprawnienia teraz?'
-            );
-            if (goSettings && typeof bridge.openInstallPermissionSettings === 'function') {
-                await bridge.openInstallPermissionSettings();
-            }
+            showUpdaterToast('Włącz „Instalowanie nieznanych aplikacji” dla Stacja Alert, a następnie ponów aktualizację.', 'warning', 5500);
             return;
         }
 
-        if (!apkRes || !apkRes.ok) {
+        if (!apkRes || (!apkRes.started && !apkRes.ok)) {
             showUpdaterToast('Błąd pobierania APK: ' + ((apkRes && apkRes.error) || 'nieznany błąd'), 'error', 5200);
             return;
         }
