@@ -1,6 +1,6 @@
 {
-  "appId": "pl.akb.asystent",
-  "appName": "Asystent Kas Biletowych",
+  "appId": "pl.stacjaalert.app",
+  "appName": "Stacja Alert",
   "webDir": "dist-web",
   "server": {
     "androidScheme": "https",

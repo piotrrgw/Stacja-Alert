@@ -107,7 +107,7 @@ if (!fs.existsSync(localPropsPath)) {
     fs.writeFileSync(localPropsPath, `sdk.dir=${androidHome.replace(/\\/g, '\\\\')}\n`, 'utf-8');
 }
 
-console.log(`[build-apk] AKB v${meta.version} (build ${meta.build}) | Typ: ${buildType}`);
+console.log(`[build-apk] Stacja Alert v${meta.version} (build ${meta.build}) | Typ: ${buildType}`);
 console.log(`[build-apk] JAVA_HOME=${javaHome}`);
 console.log(`[build-apk] ANDROID_HOME=${androidHome}`);
 
@@ -136,11 +136,11 @@ if (!fs.existsSync(srcApk)) {
     throw new Error(`Nie znaleziono wygenerowanego APK: ${srcApk}`);
 }
 const suffix = buildType === 'debug' ? '-debug' : '';
-const destApk = path.join(DIST_APK_DIR, `AKB-v${meta.version}-b${meta.build}${suffix}.apk`);
+const destApk = path.join(DIST_APK_DIR, `StacjaAlert-v${meta.version}-b${meta.build}${suffix}.apk`);
 fs.copyFileSync(srcApk, destApk);
 const sizeMb = (fs.statSync(destApk).size / (1024 * 1024)).toFixed(2);
 
 console.log('\n============================================================');
-console.log('[build-apk] SUKCES — wygenerowano aplikację kliencką APK:');
+console.log('[build-apk] SUKCES — wygenerowano aplikację Stacja Alert APK:');
 console.log(`  - ${destApk} (${sizeMb} MB)`);
 console.log('============================================================');

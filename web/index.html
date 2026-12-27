@@ -10,7 +10,6 @@
         } catch(e) {}
 
         if (isMourning) {
-          // W trybie żałoby tryb jasny jest bezwzględnie dezaktywowany (wymuszony Aksamitny Onyx)
           document.documentElement.setAttribute('data-mourning', 'true');
           document.documentElement.setAttribute('data-theme', 'dark');
         } else {
@@ -49,21 +48,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#0f172a">
-    <title>Asystent Kas Biletowych</title>
-    <meta name="description" content="Baza godzin kas biletowych i rozkłady pociągów. Niezależne narzędzie tworzone przez drużyny dla drużyn." />
-    <link rel="manifest" href="manifest.json?v=3">
-    <link rel="icon" href="favicon.ico?v=3" sizes="48x48">
-    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=3">
-    <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=3">
-    <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3">
-    
+    <title>Stacja Alert</title>
+    <meta name="description" content="Stacja Alert — asystent obsługi pociągu PKP Intercity: alarmy zbliżania i wjazdu na stację (GPS + lektor TTS), rozkład jazdy, opóźnienia LIVE, perony, kanały radiowe i GSM-R." />
+    <link rel="manifest" href="manifest.json?v=4">
+    <link rel="icon" href="favicon.ico?v=4" sizes="48x48">
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=4">
+    <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=4">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg?v=4">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=4">
+
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
-    <link rel="stylesheet" href="css/index.css?v=10">
-    
+    <link rel="stylesheet" href="css/index.css?v=11">
+
     <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
-    <meta name="google-site-verification" content="2-i5hgQ_-xT_jx7JkT5vBa2-Pmq4kkojtYiiyMjPYyY" />
 </head>
 <body>
     <!-- Global Progress Bar -->
@@ -77,7 +75,7 @@
             100% { transform: translateX(400%); width: 30%; }
         }
     </style>
-         
+
     <!-- BOCZNE MENU (Wysuwane) -->
     <div id="menuOverlay" class="menu-overlay">
         <div class="menu-content">
@@ -85,19 +83,7 @@
                 <span class="material-symbols-outlined icon-lg">close</span>
             </button>
 
-            <div id="pwaMenuInstallWrap" class="pwa-menu-install-wrap" style="display: none;">
-                <button type="button" id="pwaMenuInstallBtn" class="pwa-menu-install-btn" onclick="window.handlePwaInstallClick('menu')">
-                    <span class="material-symbols-outlined" aria-hidden="true">install_mobile</span>
-                    <span class="pwa-menu-install-copy">
-                        <strong>Zainstaluj aplikację (PWA)</strong>
-                        <small>Tryb OFFLINE w pociągu i trwała pamięć</small>
-                    </span>
-                    <span class="material-symbols-outlined pwa-menu-install-arrow" aria-hidden="true">arrow_forward</span>
-                </button>
-            </div>
-                        
             <div class="menu-section">
-                <!-- ZMODYFIKOWANY NAGŁÓWEK Z PRZYCISKIEM -->
                 <h3 style="justify-content: space-between; width: 100%;">
                     <span style="display: flex; align-items: center; gap: 6px;"><span class="material-symbols-outlined">bar_chart</span> Statystyki bazy</span>
                     <button id="btnCheckUpdates" onclick="window.checkUpdatesManually()" style="margin:0; padding:6px 12px; font-size:0.8rem; background:transparent; border:1px solid var(--primary); color:var(--primary); font-weight:bold; min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:4px; border-radius:8px; cursor:pointer; transition:all 0.2s;">
@@ -106,31 +92,54 @@
                 </h3>
                 <ul class="stats-list">
                     <li><span class="stat-label">Wybrana sekcja:</span> <span id="stat_user_section" class="stat-val">Nie wybrano</span></li>
-                    <li><span class="stat-label">Sync. stacji:</span> <span id="stat_stations_sync" class="stat-val">Brak</span></li>
-                    <li><span class="stat-label">Sync. kas:</span> <span id="stat_sync" class="stat-val">Brak</span></li>
-                    <li><span class="stat-label">Waż. kas:</span> <span id="stat_expires" class="stat-val">Brak</span></li>
-                    <li><span class="stat-label">Sync. poc.:</span> <span id="stat_trains_sync" class="stat-val">Brak</span></li>
-                    <li><span class="stat-label">Waż. poc.:</span> <span id="stat_trains_expires" class="stat-val">Brak</span></li>
+                    <li><span class="stat-label">Sync. stacji (GPS):</span> <span id="stat_stations_sync" class="stat-val">Brak</span></li>
+                    <li><span class="stat-label">Sync. pociągów:</span> <span id="stat_trains_sync" class="stat-val">Brak</span></li>
+                    <li><span class="stat-label">Waż. pociągów:</span> <span id="stat_trains_expires" class="stat-val">Brak</span></li>
                     <li><span class="stat-label">Ilość stacji:</span> <span id="stat_stations" class="stat-val">0</span></li>
-                    <li><span class="stat-label">Kasy biletowe:</span> <span id="stat_offices" class="stat-val">0</span></li>
                     <li><span class="stat-label">Ilość pociągów:</span> <span id="stat_trains" class="stat-val">0</span></li>
                     <li><span class="stat-label">Pamięć Cache:</span> <span id="stat_storage" class="stat-val">0 KB</span></li>
                 </ul>
             </div>
-                         
+
+            <div class="menu-section">
+                <h3><span class="material-symbols-outlined">notifications_active</span> Alarmy i gotowość</h3>
+
+                <div class="menu-btn-group">
+                    <button id="btnOpenPermissionsModal" type="button" class="menu-btn menu-btn-primary" onclick="window.openPermissionsModal()">
+                        <span class="material-symbols-outlined">verified_user</span>
+                        <span id="menuPermissionsBtnLabel">Uprawnienia: Bateria / DND / GPS w tle</span>
+                    </button>
+                    <button id="btnToggleStationAlerts" type="button" class="menu-btn menu-btn-secondary" onclick="window.toggleStationApproachAlerts()">
+                        <span class="material-symbols-outlined" id="stationAlertsIcon" style="color:var(--open);">notifications_active</span>
+                        <span id="stationAlertsLabel">Alarm stacyjny: WŁĄCZONY</span>
+                    </button>
+                    <button id="btnToggleStationTts" type="button" class="menu-btn menu-btn-secondary" onclick="window.toggleStationApproachTts()">
+                        <span class="material-symbols-outlined" id="stationTtsIcon" style="color:var(--open);">record_voice_over</span>
+                        <span id="stationTtsLabel">Lektor zbliżania (TTS): WŁĄCZONY</span>
+                    </button>
+                    <button id="btnToggleCriticalMode" type="button" class="menu-btn menu-btn-secondary" onclick="window.toggleCriticalAlertMode()">
+                        <span class="material-symbols-outlined" id="criticalModeIcon" style="color:var(--open);">campaign</span>
+                        <span id="criticalModeLabel">Kanał krytyczny (DND + wyciszenie): WŁ.</span>
+                    </button>
+                    <button id="btnTestStationAlert" type="button" class="menu-btn menu-btn-info" onclick="window.testStationApproachAlert()">
+                        <span class="material-symbols-outlined">volume_up</span> Testuj zbliżanie (3× gong + TTS)
+                    </button>
+                    <button id="btnTestStationArrival" type="button" class="menu-btn menu-btn-info" onclick="window.testStationArrivalChime()">
+                        <span class="material-symbols-outlined">notifications_active</span> Testuj wjazd na stację (≤ 500 m)
+                    </button>
+                </div>
+            </div>
+
             <div class="menu-section">
                 <h3><span class="material-symbols-outlined">settings</span> Opcje Systemowe</h3>
-                
+
                 <div class="menu-btn-group">
                     <div class="menu-btn-group-label">Synchronizacja baz danych</div>
                     <button id="btnRefreshAll" class="menu-btn menu-btn-primary" onclick="window.pobierzDane('all', true)">
                         <span class="material-symbols-outlined">cloud_sync</span> Synchronizuj wszystko
                     </button>
-                    <button id="btnRefreshKasy" class="menu-btn menu-btn-secondary" onclick="window.pobierzDane('kasy', true)">
-                        <span class="material-symbols-outlined">sync</span> Odśwież kasy biletowe
-                    </button>
                     <button id="btnRefreshStacje" class="menu-btn menu-btn-secondary" onclick="window.pobierzDane('stacje', true)">
-                        <span class="material-symbols-outlined">map</span> Odśwież słownik stacji
+                        <span class="material-symbols-outlined">map</span> Odśwież słownik stacji (GPS / radio)
                     </button>
                     <button id="btnRefreshPociagi" class="menu-btn menu-btn-secondary" onclick="window.pobierzDane('pociagi', true)">
                         <span class="material-symbols-outlined">train</span> Odśwież rozkłady pociągów
@@ -152,20 +161,6 @@
 
                         <div class="menu-setting-card">
                             <div class="menu-setting-header">
-                                <span class="material-symbols-outlined icon-sm" style="color: var(--primary);">timer_off</span>
-                                <span>Auto-czyszczenie po bezczynności</span>
-                            </div>
-                            <div class="menu-segmented-control menu-segmented-4" id="menuAbandonTtlControl" role="group" aria-label="Czas bezczynności przed wyczyszczeniem wyszukiwania">
-                                <button type="button" class="menu-seg-btn" data-ttl-min="0" onclick="window.setSearchAbandonTtlMinutes(this.dataset.ttlMin)" aria-pressed="false">Nie kasuj</button>
-                                <button type="button" class="menu-seg-btn" data-ttl-min="30" onclick="window.setSearchAbandonTtlMinutes(this.dataset.ttlMin)" aria-pressed="false">30 min</button>
-                                <button type="button" class="menu-seg-btn active" data-ttl-min="60" onclick="window.setSearchAbandonTtlMinutes(this.dataset.ttlMin)" aria-pressed="true">60 min</button>
-                                <button type="button" class="menu-seg-btn" data-ttl-min="90" onclick="window.setSearchAbandonTtlMinutes(this.dataset.ttlMin)" aria-pressed="false">90 min</button>
-                            </div>
-                            <div id="menuAbandonTtlHint" class="menu-setting-hint">Czyści wybraną stację lub pociąg po 60 min bezczynności (aktywny GPS wstrzymuje odliczanie).</div>
-                        </div>
-
-                        <div class="menu-setting-card">
-                            <div class="menu-setting-header">
                                 <span class="material-symbols-outlined icon-sm" style="color: var(--primary);">schedule</span>
                                 <span>Format opóźnień na trasie</span>
                             </div>
@@ -176,13 +171,6 @@
                             <div class="menu-setting-hint">Kliknięcie dowolnej pigułki opóźnienia na trasie również natychmiast przełącza i zapamiętuje ten tryb.</div>
                         </div>
 
-                        <button id="btnToggleStationAlerts" type="button" class="menu-btn menu-btn-secondary" onclick="window.toggleStationApproachAlerts()">
-                            <span class="material-symbols-outlined" id="stationAlertsIcon" style="color:var(--text-muted);">notifications_off</span> 
-                            <span id="stationAlertsLabel">Alarm stacyjny: WYŁĄCZONY</span>
-                        </button>
-                        <button id="btnTestStationAlert" type="button" class="menu-btn menu-btn-info" onclick="window.testStationApproachAlert()">
-                            <span class="material-symbols-outlined">volume_up</span> Testuj alarm stacyjny (dźwięk + baner)
-                        </button>
                         <button id="btnResetDefaultSettings" type="button" class="menu-btn menu-btn-secondary" onclick="window.resetDefaultSettings()">
                             <span class="material-symbols-outlined">restart_alt</span> Przywróć ustawienia domyślne
                         </button>
@@ -196,190 +184,55 @@
                 </div>
 
                 <div class="menu-btn-group" style="margin-bottom: 0;">
-                    <div class="menu-btn-group-label">Diagnostyka i pomoc</div>
+                    <div class="menu-btn-group-label">Aktualizacje i diagnostyka</div>
+                    <button id="btnAppUpdate" class="menu-btn menu-btn-success" onclick="window.checkAndUpdateApp({ triggerBtn: this })">
+                        <span class="material-symbols-outlined">system_update</span> Sprawdź aktualizacje (GitHub)
+                    </button>
                     <button class="menu-btn menu-btn-warning" onclick="window.openTroubleModal()">
                         <span class="material-symbols-outlined">bug_report</span> Zgłoś awarię aplikacji
                     </button>
-                    <button id="btnAppUpdate" class="menu-btn menu-btn-success" onclick="window.checkAndUpdateApp({ triggerBtn: this })">
-                        <span class="material-symbols-outlined">system_update</span> Aktualizacja aplikacji
-                    </button>
                     <button class="menu-btn menu-btn-danger" onclick="window.hardReinstall()">
-                        <span class="material-symbols-outlined">build</span> Twardy Reinstall (Naprawa)
+                        <span class="material-symbols-outlined">build</span> Wyczyść pamięć i przeładuj bazy
                     </button>
                 </div>
             </div>
-                         
+
             <div class="menu-section">
-                <h3><span class="material-symbols-outlined">menu_book</span> Przewodnik i instrukcja obsługi</h3>
-                
-                <p style="margin-bottom: 6px;"><strong><span class="material-symbols-outlined icon-sm" style="vertical-align: middle; color: var(--primary);">search</span> 1. Jak wyszukiwać stacje i pociągi?</strong></p>
-                <ul style="margin-top: 0; padding-left: 18px; font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 12px;">
-                    <li><strong>Stacje:</strong> Wyszukuj <em>po nazwie</em>, <em>z listy</em> lub <em>po kodzie EPA</em>. Przycisk <em>GPS</em> natychmiast wskaże 5 najbliższych stacji wokół Ciebie.</li>
-                    <li><strong>Pociągi:</strong> Wpisz numer (np. 16100) lub nazwę (np. Orzeszkowa). System wyliczy status kas <strong>na dokładną minutę planowanego postoju</strong> oraz z uwzględnieniem opóźnienia LIVE.</li>
-                    <li><strong>Ulubione i ostatnie:</strong> Zakładka z gwiazdką zbiera przypięte stacje i pociągi oraz historię ostatnich wyszukiwań.</li>
-                </ul>
-
-                <p style="margin-bottom: 8px;"><strong><span class="material-symbols-outlined icon-sm" style="vertical-align: middle; color: var(--open);">palette</span> 2. Legenda kafelków stanu kasy i oznaczeń</strong></p>
-                <style>
-                    .menu-legend-list { display: flex; flex-direction: column; gap: 9px; margin: 0 0 14px 0; padding: 0; list-style: none; }
-                    .menu-legend-row { display: flex; align-items: center; gap: 10px; font-size: 0.84rem; color: var(--text-muted); line-height: 1.4; }
-                    .menu-legend-pill { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 112px; min-width: 112px; flex-shrink: 0; box-sizing: border-box; padding: 5px 8px; border-radius: 20px; font-size: 0.72rem; font-weight: 800; text-transform: uppercase; line-height: 1.15; white-space: nowrap; color: #ffffff; border: 2px solid rgba(255, 255, 255, 0.35); }
-                    [data-theme="light"] .menu-legend-pill { border-color: rgba(15, 23, 42, 0.16); }
-                    .menu-legend-pill.is-open { background: var(--open); }
-                    .menu-legend-pill.is-break { background: var(--break); color: var(--break-text); border-color: rgba(15, 23, 42, 0.25); }
-                    .menu-legend-pill.is-closed { background: var(--closed); }
-                    .menu-legend-pill.is-braki { background: var(--holiday, #8b5cf6); }
-                    .menu-legend-pill.is-muted { background: rgba(148, 163, 184, 0.12); color: var(--text-muted); border: 1.5px solid rgba(148, 163, 184, 0.36); font-weight: 600; }
-                    .menu-legend-pill.is-outdated { border-style: dashed; border-color: rgba(255, 255, 255, 0.92); }
-                    [data-theme="light"] .menu-legend-pill.is-outdated { border-color: rgba(15, 23, 42, 0.72); }
-                    .menu-legend-badge-slot { width: 34px; min-width: 34px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-                </style>
-                <div class="mourning-legend-notice" style="display:none; font-size:0.82rem; padding: 6px 10px; border-radius: 6px; background: rgba(255,255,255,0.06); border: 1px solid #334155; margin-bottom: 8px; color: #cbd5e1;">
-                    🎗️ <strong>W trybie żałoby:</strong> statusy kas prezentowane są w dostojnej palecie monochromatycznej (perłowa biel, obrys przerywany, aksamitny grafit).
-                </div>
-                <ul class="menu-legend-list">
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-pill is-open">CZYNNA</span>
-                        <span>Kasa otwarta, <strong>linia ciągła</strong> = aktualny wpis w bazie.</span>
-                    </li>
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-pill is-open is-outdated">CZYNNA</span>
-                        <span><strong>Linia przerywana</strong> = wpis przeterminowany (nieodświeżany od ponad 30 dni — warto potwierdzić godziny).</span>
-                    </li>
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-pill is-open">CZYNNA <span class="material-symbols-outlined" style="font-size:0.95rem;">info</span></span>
-                        <span>Dodatkowa uwaga lub wyjątek (kliknij ikonę <strong>i</strong>, aby przeczytać szczegóły).</span>
-                    </li>
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-pill is-break">PRZERWA</span>
-                        <span>Kasa czynna, ale w tej chwili trwa przerwa technologiczna / obiadowa.</span>
-                    </li>
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-pill is-closed">NIECZYNNA</span>
-                        <span>Kasa w danym dniu lub o tej porze jest zamknięta.</span>
-                    </li>
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-pill is-braki">BRAK IC</span>
-                        <span>Kasa otwarta, lecz przewoźnik nie sprzedaje biletów PKP Intercity.</span>
-                    </li>
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-pill is-muted">BRAK KASY</span>
-                        <span>Brak kasy biletowej (odprawa w pociągu bez opłaty pokładowej) lub brak danych o godzinach.</span>
-                    </li>
-                </ul>
-
-                <p style="margin-bottom: 6px; font-size: 0.86rem; color: var(--text);"><strong>Oznaczenia obowiązkowej rezerwacji [R]:</strong></p>
-                <ul class="menu-legend-list">
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-badge-slot"><span class="train-r-badge">R</span></span>
-                        <span>Obowiązkowa rezerwacja miejsc — pociąg krajowy (kliknij, aby wyświetlić komunikat).</span>
-                    </li>
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-badge-slot"><span class="train-r-badge is-partial">R</span></span>
-                        <span>Obowiązkowa rezerwacja na wybranym odcinku trasy (stacje objęte odcinkiem są wyróżnione w tabeli).</span>
-                    </li>
-                    <li class="menu-legend-row">
-                        <span class="menu-legend-badge-slot"><span class="train-r-badge is-intl">R</span></span>
-                        <span>Obowiązkowa rezerwacja — pociąg lub odcinek międzynarodowy (odrębna procedura).</span>
-                    </li>
-                </ul>
-
-                <p style="margin-bottom: 6px;"><strong><span class="material-symbols-outlined icon-sm" style="vertical-align: middle; color: var(--primary);">my_location</span> 3. Śledzenie pociągu i alarm zbliżania do stacji</strong></p>
-                <ul style="margin-top: 0; padding-left: 18px; font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 12px;">
-                    <li>W widoku trasy pociągu w prawym dolnym rogu aktywne są cztery pływające przyciski:</li>
-                    <li><strong>Prędkościomierz GPS (km/h):</strong> Wyświetla aktualną prędkość pociągu z GPS (przy włączonym śledzeniu GPS). Po kliknięciu otwiera szczegóły prędkości oraz szybki przełącznik włączania/wyłączania <em>Alarmu stacyjnego</em> (zielona kropka na przycisku oznacza aktywny alarm).</li>
-                    <li><strong>Ikona Pakietu Opóźnień (PLK-API_DELAY):</strong> Pokazuje ważność 10-minutowego pakietu danych o opóźnieniach. Po kliknięciu wyświetla szczegóły ważności paczki oraz odliczanie do kolejnej synchronizacji.</li>
-                    <li><strong>Ikona Zegara:</strong> Jednym kliknięciem przewija rozkład do stacji, na której pociąg znajduje się według rozkładu jazdy (z uwzględnieniem aktualnego opóźnienia LIVE).</li>
-                    <li><strong>Ikona Celownika (GPS):</strong> Łączy się z satelitą i natychmiast pozycjonuje widok do stacji fizycznie najbliższej Twojego położenia na szlaku w czasie rzeczywistym. Kolejne kliknięcie przycisku wyłącza śledzenie. Działa z automatyczną blokadą wygaszania ekranu (Screen Wake Lock).</li>
-                    <li><strong>Akustyczny Gong i Alert Stacyjny (Bim-Bam Bim-Bam):</strong> Gdy pociąg zbliża się do stacji na odległość 5 km (lub 50% długości szlaku dla bardzo krótkich odcinków), aplikacja wyzwala dwukrotny gong stacyjny PKP ze 100% cyfrową głośnością, wibrację oraz pływający baner z dynamicznym odliczaniem kilometrów na żywo aż do wjazdu w obręb stacji.</li>
-                    <li><strong>Warunki konieczne do działania alertu:</strong>
-                        <br>• Włączony tryb ciągłego śledzenia GPS (przycisk z ikoną celownika FAB musi być aktywny).
-                        <br>• Opcja <em>Alarm stacyjny</em> włączona (przełącznik po kliknięciu prędkościomierza lub w menu bocznym; domyślnie wyłączona).
-                        <br>• Włączony dźwięk multimediów w telefonie (aplikacja odtwarza dźwięk ze 100% mocą cyfrową; upewnij się, że suwak głośności multimediów w telefonie nie jest wyciszony).
-                        <br>• Zezwolenie na lokalizację w przeglądarce.
-                    </li>
-                </ul>
-
-                <p style="margin-bottom: 6px;"><strong><span class="material-symbols-outlined icon-sm" style="vertical-align: middle; color: var(--primary);">offline_bolt</span> 4. Praca Offline i instalacja na telefonie</strong></p>
-                <ul style="margin-top: 0; padding-left: 18px; font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 12px;">
-                    <li>Aplikacja działa w 100% <strong>bez dostępu do sieci</strong> (w tunelach, lasach i na odcinkach bez zasięgu GSM).</li>
-                    <li><strong>Zainstaluj jako PWA na telefonie:</strong>
-                        <br>• <em>Android (Chrome):</em> Menu (3 kropki) ➔ <strong>Zainstaluj aplikację</strong> lub <strong>Dodaj do ekranu głównego</strong>.
-                        <br>• <em>iPhone (Safari):</em> Przycisk Udostępnij ➔ <strong>Do ekranu początkowego</strong>.
-                    </li>
-                    <li>Bazy danych aktualizują się automatycznie i niezauważalnie w tle po złapaniu zasięgu.</li>
-                </ul>
-
-                <p style="margin-bottom: 6px;"><strong><span class="material-symbols-outlined icon-sm" style="vertical-align: middle; color: var(--break);">edit_note</span> 5. Zgłaszanie zmian i błędów</strong></p>
-                <ul style="margin-top: 0; padding-left: 18px; font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 0;">
-                    <li>Widzisz nowe godziny lub kartkę o remoncie? Użyj przycisku <em>"Widzisz błąd? Zgłoś nowe godziny"</em> pod daną kasą – zweryfikujemy i naniesiemy zmianę dla wszystkich drużyn w kraju!</li>
+                <h3><span class="material-symbols-outlined">menu_book</span> Jak działa Stacja Alert?</h3>
+                <ul style="margin-top: 0; padding-left: 18px; font-size: 0.86rem; color: var(--text-muted); line-height: 1.55; margin-bottom: 10px;">
+                    <li><strong>Konfiguracja obsługi:</strong> Wybierz numer lub nazwę pociągu oraz stację początkową (<strong>OD</strong>) i końcową (<strong>DO</strong>) Twojego odcinka obsługi.</li>
+                    <li><strong>Alarm zbliżania (5 km):</strong> Na 5 km przed kolejną stacją (lub w połowie krótszego szlaku) włączy się 3× gong PKP oraz polski lektor: <em>„Zbliżasz się do stacji...”</em>.</li>
+                    <li><strong>Gong wjazdu (≤ 500 m):</strong> W obrębie 500 m od stacji usłyszysz odmienny, dwukrotny gong potwierdzający wjazd na stację.</li>
+                    <li><strong>Hybrydowy koniec obsługi:</strong> Po dotarciu do stacji <strong>DO</strong> aplikacja automatycznie zakończy śledzenie łącząc dane GPS oraz odhaczenia wykonania z PLK (możesz też zakończyć jednym kliknięciem z powiadomienia).</li>
+                    <li><strong>Kanał krytyczny i bateria:</strong> Nadaj uprawnienia w panelu <em>Uprawnienia i gotowość</em>, aby alarmy przebijały wyciszenie, tryb „Nie przeszkadzać” (DND) oraz oszczędzanie baterii.</li>
                 </ul>
             </div>
         </div>
     </div>
 
-        <!-- Modale Zgłoszeń -->
-    <div id="reportModal" class="menu-overlay" style="display:none; justify-content:center; align-items:flex-start; padding: 20px 10px; overflow-y: auto;">
-        <div class="glass-modal" style="width:100%; max-width:700px; padding:20px; margin: auto;">
-            <h3 style="margin-top:0; color:var(--primary); border-bottom:2px solid var(--glass-border); padding-bottom:10px; display: flex; justify-content: space-between; align-items: center;">
-                <span style="display:flex; align-items:center; gap:8px;"><span class="material-symbols-outlined">edit_note</span> Zgłoś aktualizację kasy</span>
-                <button type="button" style="background:none; border:none; cursor:pointer; color:var(--text-muted); display:flex;" onclick="document.getElementById('reportModal').classList.remove('active')">
+    <!-- Modal Uprawnień i Gotowości Krytycznej -->
+    <div id="permissionsModal" class="menu-overlay" style="display:none; justify-content:center; align-items:flex-start; padding: 20px 12px; overflow-y: auto;">
+        <div class="glass-modal" style="width:100%; max-width:540px; padding:22px; margin: auto;">
+            <h3 style="margin-top:0; color:var(--primary); border-bottom:2px solid var(--glass-border); padding-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+                <span style="display:flex; align-items:center; gap:8px;">
+                    <span class="material-symbols-outlined">verified_user</span> Uprawnienia i gotowość alertów
+                </span>
+                <button type="button" style="background:none; border:none; cursor:pointer; color:var(--text-muted); display:flex; min-width:44px; min-height:44px; align-items:center; justify-content:center;" onclick="window.closePermissionsModal()" aria-label="Zamknij">
                     <span class="material-symbols-outlined icon-lg">close</span>
                 </button>
             </h3>
-            <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:20px;">Twoje zgłoszenie trafi do naszej poczekalni i po weryfikacji pojawi się w bazie.</p>
-                         
-            <form id="reportForm" onsubmit="event.preventDefault(); window.submitReport();">
-                <input type="hidden" id="rep_stacja"><input type="hidden" id="rep_epa"><input type="hidden" id="rep_docId">
-                <div style="margin-bottom: 15px;">
-                    <div class="form-label-row"><label>Wybierz kasę na tej stacji:</label></div>
-                    <select id="rep_carrier_select" onchange="window.loadCarrierDataIntoReport()" style="margin-bottom: 0;"></select>
-                </div>
-                <div style="margin-bottom: 12px;">
-                    <div class="form-label-row" style="margin-bottom: 8px;">
-                        <label style="font-weight: 700;">Harmonogram tygodniowy (grupy dni)</label>
-                    </div>
-                    <div id="rep_schedule_groups"></div>
-                    <button type="button" class="btn-sync" style="background: transparent; border: 1px dashed var(--primary); color: var(--primary); margin-top: 8px; padding: 10px; min-height: 44px;" onclick="window.addRepScheduleGroup()">
-                        <span class="material-symbols-outlined icon-sm">add</span> Dodaj grupę dni
-                    </button>
-                </div>
-                
-                <!-- NOWA SEKCJA ZGŁASZANIA WYJĄTKÓW -->
-                <div style="margin-top: 15px; padding: 15px; background: rgba(245, 158, 11, 0.05); border-radius: 8px; border: 1px dashed var(--warning);">
-                    <div class="form-label-row"><label style="color: var(--warning);"><span class="material-symbols-outlined icon-sm">event_note</span> Wyjątki / Alternatywne godziny pracy</label></div>
-                    <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0; line-height: 1.4;">Widzisz kartkę z informacją o zmienionych godzinach na konkretne dni? Zgłoś to używając poniższych pól.</p>
-                    
-                    <div id="rep_exceptions_container"></div>
-                    
-                    <button type="button" class="btn-sync" style="background: transparent; border: 1px dashed var(--warning); color: var(--warning); margin-top: 10px; padding: 12px; min-height: auto;" onclick="window.addRepExceptionBlock()">
-                        <span class="material-symbols-outlined icon-sm">add</span> Dodaj nowy blok wyjątku
-                    </button>
-                </div>
-                <!-- KONIEC NOWEJ SEKCJI WYJĄTKÓW -->
-                
-                <div style="margin-top: 15px;">
-                    <div class="form-label-row"><label>Kto zgłasza (Imię i 1 litera nazwiska):</label></div>
-                    <input type="text" id="rep_kto" required placeholder="np. Jan K." style="padding:12px; margin-bottom:15px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text);">
-                    <div class="form-label-row"><label>Dodatkowe uwagi (np. awaria, urlop):</label></div>
-                    <input type="text" id="rep_uwagi" style="padding:12px; margin-bottom:20px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text);">
-                </div>
-                
-                <div style="position: absolute; left: -9999px;" aria-hidden="true">
-                    <input type="text" id="rep_bot_check" tabindex="-1" autocomplete="off" placeholder="Leave empty">
-                </div>
-                <div class="form-label-row"><label id="rep_captcha_label">Weryfikacja: Ile to ? + ?</label></div>
-                <input type="text" id="rep_captcha" required placeholder="Wpisz wynik równania..." style="padding:12px; margin-bottom:20px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text);">
-                
-                <div style="display:flex; gap:10px;">
-                    <button type="submit" class="btn-sync" id="rep_submitBtn" style="margin:0;">
-                        <span class="material-symbols-outlined">send</span> Wyślij Zgłoszenie
-                    </button>
-                    <button type="button" class="btn-sync" style="background:var(--closed); color: white; margin:0;" onclick="document.getElementById('reportModal').classList.remove('active')">
-                        Anuluj
-                    </button>
-                </div>
-            </form>
+            <p style="font-size:0.85rem; color:var(--text-muted); margin-top:0; margin-bottom:14px; line-height:1.45;">
+                Aby alarmy stacyjne działały niezawodnie przy wygaszonym ekranie, w trybie „Nie przeszkadzać” (DND) oraz przy wyciszonym telefonie, zalecamy włączenie wszystkich poniższych pozycji:
+            </p>
+            <div id="permissionsChecklistContainer" class="perm-checklist"></div>
+            <div style="margin-top:16px; display:flex; gap:10px;">
+                <button type="button" class="btn-sync" style="margin:0; flex:1;" onclick="window.refreshPermissionsReadinessUi(true)">
+                    <span class="material-symbols-outlined icon-sm">refresh</span> Odśwież status
+                </button>
+                <button type="button" class="btn-sync" style="margin:0; background:var(--secondary); color:#fff; flex:1;" onclick="window.closePermissionsModal()">
+                    Zamknij
+                </button>
+            </div>
         </div>
     </div>
 
@@ -397,10 +250,6 @@
             <div id="rep_rad_station_info" style="font-size:0.95rem; font-weight:700; color:var(--text); margin-bottom:12px; background:var(--input-bg); padding:10px 12px; border-radius:8px; border:1px solid var(--glass-border);">
                 Stacja: <span id="rep_rad_stacja_disp" style="color:var(--primary);">-</span> (EPA: <span id="rep_rad_epa_disp">-</span>)
             </div>
-            <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:16px;">
-                Zaznacz kanały radiowe PKP (VHF 150 MHz) obowiązujące na tej stacji. Jeśli stacja ma kanał wiodący, wskaż go poniżej. Jeśli kanały są używane jednocześnie bez wyróżnienia, wybierz opcję równorzędną.
-            </p>
-                         
             <form id="radioReportForm" onsubmit="event.preventDefault(); window.submitRadioReport();">
                 <input type="hidden" id="rep_rad_stacja">
                 <input type="hidden" id="rep_rad_epa">
@@ -422,46 +271,36 @@
                         <button type="button" class="radio-channel-btn" data-channel="R6" onclick="window.toggleRepRadioChannel(this.dataset.channel)">R6</button>
                         <button type="button" class="radio-channel-btn" data-channel="R7" onclick="window.toggleRepRadioChannel(this.dataset.channel)">R7</button>
                     </div>
-
                     <div style="margin-top: 6px; display: flex; justify-content: flex-end;">
                         <button type="button" id="btnToggleRepCustomRadio" onclick="window.toggleRepCustomRadioInput()" style="background: none; border: none; font-size: 0.76rem; color: var(--text-muted); text-decoration: underline; cursor: pointer; padding: 4px 0;">
-                            + Dodatkowy kanał / inny zarządca (np. SKM R5, zagraniczny)
+                            + Dodatkowy kanał / inny zarządca
                         </button>
                     </div>
                     <div id="rep_rad_custom_row" style="display: none; margin-top: 6px;">
-                        <input type="text" id="rep_rad_custom_input" class="form-input" placeholder="Np. SKM R5, PKM R2, kanał zagraniczny (kilka po przecinku)" style="text-transform: uppercase; font-size: 0.85rem;" oninput="window.syncRepRadioUI()">
+                        <input type="text" id="rep_rad_custom_input" class="form-input" placeholder="Np. SKM R5, PKM R2" style="text-transform: uppercase; font-size: 0.85rem;" oninput="window.syncRepRadioUI()">
                     </div>
-
-                    <!-- Kanał główny / równorzędne -->
                     <div id="rep_rad_main_container" style="background: var(--input-bg); border: 1px solid var(--glass-border); border-radius: 8px; padding: 12px; margin-top: 10px;">
                         <div style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted); margin-bottom: 8px;" id="rep_rad_main_status">
                             Zaznacz kanały powyżej, aby wybrać kanał główny lub oznaczyć jako równorzędne.
                         </div>
                         <div id="rep_rad_main_pills" style="display: flex; gap: 8px; flex-wrap: wrap;"></div>
                     </div>
-
-                    <!-- Znacznik GSM-R -->
                     <div style="background: var(--input-bg); border: 1px solid var(--glass-border); border-radius: 8px; padding: 12px; margin-top: 10px;">
-                        <div class="form-label-row" style="margin-bottom: 6px;">
-                            <label style="font-weight: 700; display: flex; align-items: center; gap: 6px;">
-                                <span class="material-symbols-outlined icon-sm" style="color: #10b981;">cell_tower</span> Łączność cyfrowa GSM-R:
-                            </label>
-                        </div>
                         <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 44px; margin: 0;">
                             <input type="checkbox" id="rep_rad_gsm_r" value="1" style="width: 20px; height: 20px; cursor: pointer; accent-color: var(--primary);">
-                            <span style="font-size: 0.9rem; color: var(--text);">Na tej stacji funkcjonuje system GSM-R (zaznacz: Tak / odznacz: Nie)</span>
+                            <span style="font-size: 0.9rem; color: var(--text);">Na tej stacji funkcjonuje system GSM-R</span>
                         </label>
                     </div>
                 </div>
 
                 <div style="margin-bottom: 15px;">
-                    <div class="form-label-row"><label for="rep_rad_kto">Twoje imię / identyfikator (np. Jan K., KD / IC):</label></div>
+                    <div class="form-label-row"><label for="rep_rad_kto">Twoje imię / identyfikator (np. Jan K.):</label></div>
                     <input type="text" id="rep_rad_kto" required placeholder="Wpisz swoje imię lub inicjały..." style="padding:12px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text);">
                 </div>
 
                 <div style="margin-bottom: 15px;">
-                    <div class="form-label-row"><label for="rep_rad_uwagi">Dodatkowe uwagi / źródło (opcjonalnie):</label></div>
-                    <textarea id="rep_rad_uwagi" rows="2" placeholder="Np. szlak jednotorowy, regulamin techniczny stacji, potwierdzone przez dyżurnego ruchu..." style="padding:12px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text); resize:vertical;"></textarea>
+                    <div class="form-label-row"><label for="rep_rad_uwagi">Dodatkowe uwagi (opcjonalnie):</label></div>
+                    <textarea id="rep_rad_uwagi" rows="2" placeholder="Np. regulamin techniczny stacji..." style="padding:12px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text); resize:vertical;"></textarea>
                 </div>
 
                 <div style="position: absolute; left: -9999px;" aria-hidden="true">
@@ -469,7 +308,7 @@
                 </div>
                 <div class="form-label-row"><label id="rep_rad_captcha_label">Weryfikacja: Ile to ? + ?</label></div>
                 <input type="text" id="rep_rad_captcha" required placeholder="Wpisz wynik równania..." style="padding:12px; margin-bottom:20px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text);">
-                
+
                 <div style="display:flex; gap:10px;">
                     <button type="submit" class="btn-sync" id="rep_rad_submitBtn" style="margin:0;">
                         <span class="material-symbols-outlined">send</span> Wyślij Zgłoszenie
@@ -492,20 +331,20 @@
                 </button>
             </h3>
             <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:20px;">
-                Formularz służy <strong>wyłącznie</strong> do zgłaszania usterek technicznych (np. błąd ładowania, brak GPS). Zmianę godzin otwarcia kasy zgłaszaj przyciskiem pod danym okienkiem.
+                Formularz służy do zgłaszania usterek technicznych (np. problem z GPS, alertami stacyjnymi lub pobieraniem rozkładów).
             </p>
             <form id="troubleForm" onsubmit="event.preventDefault(); window.submitTroubleReport();">
                 <div style="margin-bottom: 15px;">
                     <div class="form-label-row"><label for="tr_name">Imię i nazwisko:</label></div>
                     <input type="text" id="tr_name" required placeholder="np. Jan Kowalski" style="padding:12px; margin-bottom:15px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text);">
-                    
+
                     <div class="form-label-row"><label for="tr_phone">Numer telefonu (Do kontaktu):</label></div>
                     <input type="tel" id="tr_phone" required placeholder="np. 500 100 200" style="padding:12px; margin-bottom:15px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text);">
-                    
+
                     <div class="form-label-row"><label for="tr_desc">Opis problemu:</label></div>
                     <textarea id="tr_desc" required placeholder="Opisz co dokładnie przestało działać i w którym momencie..." rows="4" style="padding:12px; margin-bottom:20px; border:1px solid var(--input-border); width:100%; border-radius:8px; background: var(--input-bg); color: var(--text); resize: vertical; font-family: inherit;"></textarea>
                 </div>
-                
+
                 <div style="position: absolute; left: -9999px;" aria-hidden="true">
                     <input type="text" id="tr_bot_check" tabindex="-1" autocomplete="off" placeholder="Leave empty">
                 </div>
@@ -529,16 +368,8 @@
             <span class="material-symbols-outlined icon-lg" style="color:var(--primary); font-size: 3rem; margin-bottom: 10px;">badge</span>
             <h3 style="margin-top:0; margin-bottom: 8px; color:var(--text-main);">Wybierz swoją sekcję</h3>
             <p style="font-size:0.86rem; color:var(--text-muted); margin:0 0 16px 0; line-height:1.45;">
-                Wskaż swoją sekcję zatrudnienia, aby dopasować komunikaty i uruchomić synchronizację baz.
+                Wskaż swoją sekcję zatrudnienia, aby dopasować komunikaty i uruchomić synchronizację rozkładów.
             </p>
-            <div id="sectionBrowserHintBox" style="background: rgba(245, 158, 11, 0.05); border: 1px dashed var(--warning); padding: 14px; border-radius: 8px; margin-bottom: 18px; text-align: left;">
-                <p style="font-size:0.84rem; color:var(--warning); margin:0 0 6px 0; font-weight: bold; display: flex; align-items: center; gap: 6px;">
-                    <span class="material-symbols-outlined icon-sm">info</span> Wskazówka (przeglądarka)
-                </p>
-                <p style="font-size:0.83rem; color:var(--text-muted); margin:0; line-height: 1.45;">
-                    W przeglądarce (Safari/Chrome) pamięć ulotna może okresowo wygasać. <strong>Zainstaluj aplikację na ekranie głównym telefonu</strong>, aby system trwale zapamiętał Twój wybór i bazy danych <strong>do pracy OFFLINE w pociągu bez zasięgu!</strong>
-                </p>
-            </div>
             <select id="userSectionSelect" style="margin-bottom: 20px; width: 100%; padding: 12px; border-radius: 8px; font-weight: bold; background: var(--input-bg); color: var(--text); border: 1px solid var(--border);"></select>
             <button class="btn-sync" onclick="window.saveUserSection()">Zapisz i kontynuuj</button>
         </div>
@@ -547,7 +378,7 @@
     <!-- GŁÓWNY INTERFEJS APLIKACJI -->
     <div class="container">
         <div class="header-wrapper">
-            <h1><img src="favicon.svg" alt="Logo" class="header-favicon" width="32" height="32"> Asystent Kas Biletowych <span class="mourning-ribbon-badge" style="display:none;" title="Pamięć i szacunek">🎗️</span></h1>
+            <h1><img src="favicon.svg" alt="Stacja Alert" class="header-favicon" width="32" height="32"> Stacja Alert <span class="mourning-ribbon-badge" style="display:none;" title="Pamięć i szacunek">🎗️</span></h1>
             <div class="header-controls">
                 <a href="history.html" class="burger-btn" aria-label="Historia wykonania pociągów" title="Historia wykonania pociągów">
                     <span class="material-symbols-outlined">history</span>
@@ -561,17 +392,18 @@
                 <button class="burger-btn" id="theme-toggle" aria-label="Przełącz motyw widoku">
                     <span class="material-symbols-outlined" id="themeIcon">light_mode</span>
                 </button>
-                <button class="burger-btn" onclick="window.toggleMenu()" aria-label="Otwórz menu">
+                <button class="burger-btn" id="btnMainMenu" onclick="window.toggleMenu()" aria-label="Otwórz menu" style="position: relative;">
                     <span class="material-symbols-outlined">menu</span>
+                    <span id="menuMissingPermDot" class="menu-perm-dot" style="display:none;" aria-hidden="true"></span>
                 </button>
             </div>
         </div>
-                 
-        <!-- INTELIGENTNY BANER AKTUALIZACJI (Tekst i funkcja z JS) -->
+
+        <!-- INTELIGENTNY BANER AKTUALIZACJI BAZ -->
         <div id="dbUpdateBanner" style="display: none; background: linear-gradient(135deg, #f59e0b, #d97706); color: white; text-align: center; padding: 12px; font-size: 0.95rem; font-weight: bold; justify-content: center; align-items: center; gap: 8px; cursor: pointer; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
         </div>
 
-        <!-- BANER AKTUALIZACJI W TLE (Aktywny po kliknięciu "Kontynuuj w tle") -->
+        <!-- BANER AKTUALIZACJI W TLE -->
         <div id="bgSyncBanner" style="display: none; flex-direction: column; gap: 8px; padding: 12px 15px; border-radius: 12px; margin-bottom: 15px; background: var(--break-bg-subtle); border: 1.5px solid var(--break); color: var(--text); box-shadow: var(--shadow); transition: all 0.3s ease;">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
                 <div style="display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 0.94rem; color: var(--break);" id="bgSyncBannerHeader">
@@ -581,34 +413,29 @@
                 <span id="bgSyncBannerPct" style="font-weight: 900; font-size: 0.95rem; color: var(--break); font-variant-numeric: tabular-nums;">0%</span>
             </div>
             <div id="bgSyncBannerDesc" style="font-size: 0.82rem; color: var(--text-muted); line-height: 1.4;">
-                Prezentowane godziny i rozkłady pochodzą z pamięci podręcznej i <strong>mogą być nieaktualne</strong> do czasu zakończenia pobierania.
+                Prezentowane rozkłady pochodzą z pamięci podręcznej do czasu zakończenia pobierania.
             </div>
             <div style="width: 100%; height: 6px; background: rgba(0,0,0,0.15); border-radius: 999px; overflow: hidden;">
                 <div id="bgSyncBannerBar" style="width: 0%; height: 100%; background: var(--break); transition: width 0.2s ease;"></div>
             </div>
         </div>
-        
-        <div id="pwaInstallBanner" class="pwa-install-banner" style="display: none;" role="region" aria-label="Instalacja aplikacji na ekranie głównym">
-            <div id="pwaInstallTrigger" class="pwa-install-banner-inner" onclick="window.handlePwaInstallClick('banner')">
-                <div class="pwa-install-banner-main">
-                    <span id="pwaBannerIconWrap" class="pwa-banner-icon-wrap" aria-hidden="true">
-                        <span id="pwaBannerIcon" class="material-symbols-outlined">install_mobile</span>
-                    </span>
-                    <div class="pwa-banner-copy">
-                        <div class="pwa-banner-kicker" id="pwaBannerKicker">TRYB PRZEGLĄDARKI • BRAK PEŁNEGO OFFLINE</div>
-                        <div id="pwaBannerTitle" class="pwa-banner-title">Zainstaluj aplikację na telefonie</div>
-                        <div id="pwaBannerText" class="pwa-banner-text">Działaj bez zasięgu w pociągu i nie trać wybranej sekcji ani ulubionych.</div>
-                    </div>
-                </div>
-                <button type="button" id="pwaBannerCtaBtn" class="pwa-banner-cta-btn" onclick="event.stopPropagation(); window.handlePwaInstallClick('banner_btn')">
-                    <span id="pwaBannerCtaIcon" class="material-symbols-outlined" aria-hidden="true">download</span>
-                    <span id="pwaBannerCtaLabel">Zainstaluj</span>
-                </button>
-            </div>
+
+        <!-- BANER AKTUALIZACJI APLIKACJI (GITHUB RELEASES OTA / APK) -->
+        <div id="updateBanner" style="display: none; background: linear-gradient(135deg, #10b981, #059669); color: white; text-align: center; padding: 12px; font-weight: bold; cursor: pointer; border-radius: 10px; margin-bottom: 15px; align-items: center; justify-content: center; gap: 8px;" onclick="if(typeof window.checkAndUpdateApp==='function'){window.checkAndUpdateApp({force:true});}else{window.location.reload();}">
+            <span class="material-symbols-outlined icon-sm">system_update</span>
+            <span id="updateBannerText">Dostępna nowa wersja Stacja Alert! Kliknij, aby zaktualizować.</span>
         </div>
 
-        <div id="updateBanner" style="display: none; background: linear-gradient(135deg, #10b981, #059669); color: white; text-align: center; padding: 12px; font-weight: bold; cursor: pointer; border-radius: 8px; margin-bottom: 15px;" onclick="if(typeof window.checkAndUpdateApp==='function'){window.checkAndUpdateApp({force:true});}else{window.location.reload();}">
-            <span class="material-symbols-outlined icon-sm">system_update</span> Dostępna nowa wersja aplikacji! Kliknij, aby zaktualizować.
+        <!-- BANER GOTOWOŚCI UPRAWNIEŃ KRYTYCZNYCH (WIDOCZNY GDY BRAKUJE BATERII / DND / GPS W TLE) -->
+        <div id="permissionsReadinessBanner" class="perm-readiness-banner" style="display: none;" onclick="window.openPermissionsModal()" role="button" tabindex="0">
+            <div class="perm-readiness-left">
+                <span class="material-symbols-outlined perm-readiness-icon">shield_with_heart</span>
+                <div>
+                    <div id="permReadinessTitle" class="perm-readiness-title">Skonfiguruj uprawnienia krytyczne</div>
+                    <div id="permReadinessSub" class="perm-readiness-sub">Włącz baterię bez ograniczeń, DND i GPS w tle dla 100% pewności alarmów.</div>
+                </div>
+            </div>
+            <span class="perm-readiness-cta">Ustaw</span>
         </div>
 
         <div class="top-info-bar">
@@ -625,73 +452,49 @@
             <div id="partialSyncWarningBanner" style="display: none; margin-top: 10px;"></div>
         </div>
 
-        <div class="controls glass-panel">
-            <div class="toggle-container" style="padding: 5px;">
-                <div id="tabStation" class="toggle-btn active" onclick="window.switchMode('station')">
-                    <span class="material-symbols-outlined icon-sm">storefront</span> Stacja
+        <!-- WIDOK 2: PASEK AKTYWNEJ OBSŁUGI (nad trasą pociągu) -->
+        <div id="activeDutyBanner" class="active-duty-banner glass-panel" style="display: none;">
+            <div class="active-duty-head">
+                <div class="active-duty-kicker">
+                    <span class="material-symbols-outlined icon-sm" style="color: var(--open);">podcasts</span>
+                    <span>AKTYWNA OBSŁUGA POCIĄGU</span>
                 </div>
-                <div id="tabTrain" class="toggle-btn" onclick="window.switchMode('train')">
-                    <span class="material-symbols-outlined icon-sm">directions_transit</span> Pociąg
-                </div>
-                <div id="tabRecent" class="toggle-btn" onclick="window.switchMode('recent')">
-                    <span class="material-symbols-outlined icon-sm">star</span> <span class="tab-recent-label">Ulubione<br class="mobile-br"> i ostatnie</span>
-                </div>
+                <span id="activeDutyHybridBadge" class="active-duty-hybrid-pill">GPS + PLK</span>
             </div>
-
-            <div id="searchStationBox">
-                <div class="toggle-container" style="background: var(--input-bg); padding: 5px; margin-bottom: 10px;">
-                    <div id="subTabSearch" class="toggle-btn active" onclick="window.switchStationMode('search')" style="padding: 8px 4px; font-size: 0.85rem;">
-                        <span class="material-symbols-outlined icon-sm">keyboard</span> Po nazwie
-                    </div>
-                    <div id="subTabList" class="toggle-btn" onclick="window.switchStationMode('list')" style="padding: 8px 4px; font-size: 0.85rem;">
-                        <span class="material-symbols-outlined icon-sm">list</span> Z listy
-                    </div>
-                    <div id="subTabEpa" class="toggle-btn" onclick="window.switchStationMode('epa')" style="padding: 8px 4px; font-size: 0.85rem;">
-                        <span class="material-symbols-outlined icon-sm">tag</span> Po EPA
-                    </div>
-                </div>
-                                 
-                <div id="stationSearchContainer">
-                    <label for="stationInput" style="display:block; margin-bottom:5px; font-weight:600;">Wpisz stację:</label>
-                    <div class="search-autocomplete-wrap" style="margin-bottom: 15px;">
-                        <div style="display: flex; gap: 8px; align-items: center;">
-                            <input type="text" id="stationInput" placeholder="Zacznij wpisywać nazwę..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="window.triggerSearch()" onfocus="window.updateSearchSuggestions('stationInput')" style="flex: 1; margin-bottom: 0;">
-                            <button onclick="window.clearSearch('stationInput')" aria-label="Wyczyść" style="background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-muted); width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;">
-                                <span class="material-symbols-outlined icon-sm">close</span>
-                            </button>
-                        </div>
-                        <div id="stationSuggestions" class="search-suggestions-list" style="display:none;"></div>
-                    </div>
-                </div>
-
-                <div id="stationListContainer" style="display:none;">
-                    <label for="stationSelect" style="display:block; margin-bottom:5px; font-weight:600;">Wybierz stację:</label>
-                    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 15px;">
-                        <select id="stationSelect" onchange="window.triggerSearch()" style="flex: 1; margin-bottom: 0;">
-                            <option value="">-- Wczytywanie bazy... --</option>
-                        </select>
-                        <button onclick="window.clearSearch('stationSelect')" aria-label="Wyczyść" style="background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-muted); width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;">
-                            <span class="material-symbols-outlined icon-sm">close</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div id="stationEpaContainer" style="display:none;">
-                    <label for="stationEpaInput" style="display:block; margin-bottom:5px; font-weight:600;">Wpisz numer EPA stacji:</label>
-                    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 15px;">
-                        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" id="stationEpaInput" placeholder="np. 404" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="this.value = this.value.replace(/[^0-9]/g, ''); window.triggerSearch();" style="flex: 1; margin-bottom: 0;">
-                        <button onclick="window.clearSearch('stationEpaInput')" aria-label="Wyczyść" style="background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-muted); width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;">
-                            <span class="material-symbols-outlined icon-sm">close</span>
-                        </button>
-                    </div>
-                </div>
-                                 
-                <button id="btnGps" class="btn-sync" style="background: #3b82f6; color: white; margin-bottom: 0; margin-top: 5px;" onclick="window.szukajPoGPS()">
-                    <span class="material-symbols-outlined">my_location</span> Znajdź 5 najbliższych stacji (GPS)
+            <div id="activeDutySegmentText" class="active-duty-segment"></div>
+            <div id="activeDutySubInfo" class="active-duty-subinfo"></div>
+            <div class="active-duty-actions">
+                <button type="button" id="btnToggleFullRoute" class="duty-action-btn is-secondary" onclick="window.toggleDutyFullRoute()">
+                    <span class="material-symbols-outlined icon-sm">unfold_more</span>
+                    <span id="btnToggleFullRouteLabel">Pokaż pełną trasę</span>
+                </button>
+                <button type="button" id="btnEndDutyNow" class="duty-action-btn is-danger" onclick="window.endActiveDutyManually()">
+                    <span class="material-symbols-outlined icon-sm">stop_circle</span>
+                    <span>Zakończ obsługę</span>
                 </button>
             </div>
-                         
-            <div id="searchTrainBox" style="display:none;">
+        </div>
+
+        <!-- WIDOK 1: KONFIGURACJA OBSŁUGI POCIĄGU (ekran startowy gdy brak aktywnej obsługi) -->
+        <div id="dutySetupPanel" class="controls glass-panel duty-setup-panel">
+            <div class="duty-setup-header">
+                <span class="material-symbols-outlined" style="color: var(--primary); font-size: 1.5rem;">assignment_ind</span>
+                <div>
+                    <h2 class="duty-setup-title">Konfiguracja obsługi pociągu</h2>
+                    <p class="duty-setup-subtitle">Wybierz pociąg oraz stację początku (OD) i końca (DO) Twojej obsługi.</p>
+                </div>
+            </div>
+
+            <div class="toggle-container" style="padding: 5px;">
+                <div id="tabTrain" class="toggle-btn active" onclick="window.switchMode('train')">
+                    <span class="material-symbols-outlined icon-sm">directions_transit</span> Wybierz pociąg
+                </div>
+                <div id="tabRecent" class="toggle-btn" onclick="window.switchMode('recent')">
+                    <span class="material-symbols-outlined icon-sm">star</span> <span class="tab-recent-label">Ulubione i ostatnie</span>
+                </div>
+            </div>
+
+            <div id="searchTrainBox">
                 <div class="toggle-container" style="background: var(--input-bg); padding: 5px; margin-bottom: 10px;">
                     <div id="subTabTrainNumber" class="toggle-btn active" onclick="window.switchTrainMode('number')" style="padding: 8px; font-size: 0.85rem;">
                         <span class="material-symbols-outlined icon-sm">tag</span> Po numerze krajowym
@@ -700,56 +503,73 @@
                         <span class="material-symbols-outlined icon-sm">abc</span> Po nazwie
                     </div>
                 </div>
-                                 
+
                 <div id="trainSyncStatusBanner" style="display:none; margin-bottom: 12px;"></div>
 
                 <div id="trainNumberContainer">
                     <label for="trainInput" style="display:block; margin-bottom:5px; font-weight:600;">Wpisz numer pociągu:</label>
-                    <div class="search-autocomplete-wrap" style="margin-bottom: 15px;">
+                    <div class="search-autocomplete-wrap" style="margin-bottom: 12px;">
                         <div style="display: flex; gap: 8px; align-items: center;">
-                            <input type="text" inputmode="numeric" id="trainInput" placeholder="Zacznij wpisywać numer..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="window.triggerSearch()" onfocus="window.updateSearchSuggestions('trainInput')" style="flex: 1; margin-bottom: 0;">
-                            <button onclick="window.clearSearch('trainInput')" aria-label="Wyczyść" style="background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-muted); width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;">
+                            <input type="text" inputmode="numeric" id="trainInput" placeholder="np. 16100, 3510..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="window.triggerSearch()" onfocus="window.updateSearchSuggestions('trainInput')" style="flex: 1; margin-bottom: 0;">
+                            <button type="button" onclick="window.clearSearch('trainInput')" aria-label="Wyczyść" style="background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-muted); width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;">
                                 <span class="material-symbols-outlined icon-sm">close</span>
                             </button>
                         </div>
                         <div id="trainNumberSuggestions" class="search-suggestions-list" style="display:none;"></div>
                     </div>
                 </div>
-                                 
+
                 <div id="trainNameContainer" style="display:none;">
                     <label for="trainNameInput" style="display:block; margin-bottom:5px; font-weight:600;">Wpisz nazwę pociągu:</label>
-                    <div class="search-autocomplete-wrap" style="margin-bottom: 15px;">
+                    <div class="search-autocomplete-wrap" style="margin-bottom: 12px;">
                         <div style="display: flex; gap: 8px; align-items: center;">
-                            <input type="text" id="trainNameInput" placeholder="Zacznij wpisywać nazwę..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="window.triggerSearch()" onfocus="window.updateSearchSuggestions('trainNameInput')" style="flex: 1; margin-bottom: 0;">
-                            <button onclick="window.clearSearch('trainNameInput')" aria-label="Wyczyść" style="background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-muted); width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;">
+                            <input type="text" id="trainNameInput" placeholder="np. Orzeszkowa, Baltica..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="window.triggerSearch()" onfocus="window.updateSearchSuggestions('trainNameInput')" style="flex: 1; margin-bottom: 0;">
+                            <button type="button" onclick="window.clearSearch('trainNameInput')" aria-label="Wyczyść" style="background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; color: var(--text-muted); width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;">
                                 <span class="material-symbols-outlined icon-sm">close</span>
                             </button>
                         </div>
                         <div id="trainNameSuggestions" class="search-suggestions-list" style="display:none;"></div>
                     </div>
                 </div>
-            </div>
 
-            <!-- SEKCJA OSTATNIO UŻYWANE -->
-            <div id="searchRecentBox" style="display:none;">
-                <div class="recent-subtabs" role="tablist" aria-label="Kategoria ulubionych i ostatnich">
-                    <button type="button" id="subTabRecentStation" class="recent-subtab-btn active" onclick="window.switchRecentMode('station')" role="tab" aria-selected="true">
-                        <span class="material-symbols-outlined icon-sm">storefront</span> Stacja
-                    </button>
-                    <button type="button" id="subTabRecentTrain" class="recent-subtab-btn" onclick="window.switchRecentMode('train')" role="tab" aria-selected="false">
-                        <span class="material-symbols-outlined icon-sm">directions_transit</span> Pociąg
+                <!-- WYBÓR ODCINKA OBSŁUGI: STACJA OD -> STACJA DO -->
+                <div id="dutyStationRangeBox" class="duty-range-box" style="display: none;">
+                    <div id="dutySelectedTrainSummary" class="duty-train-summary"></div>
+
+                    <div class="duty-select-group">
+                        <label for="dutyFromStation" class="duty-select-label">
+                            <span class="material-symbols-outlined icon-sm" style="color: var(--open);">trip_origin</span>
+                            <span>Obsługuję <strong>OD</strong> stacji:</span>
+                        </label>
+                        <select id="dutyFromStation" class="duty-station-select" onchange="window.onDutyFromStationChanged()"></select>
+                    </div>
+
+                    <div class="duty-select-group">
+                        <label for="dutyToStation" class="duty-select-label">
+                            <span class="material-symbols-outlined icon-sm" style="color: var(--closed);">flag</span>
+                            <span>Obsługuję <strong>DO</strong> stacji:</span>
+                        </label>
+                        <select id="dutyToStation" class="duty-station-select" onchange="window.onDutyToStationChanged()"></select>
+                    </div>
+
+                    <div id="dutyRangeMetaHint" class="duty-range-meta-hint"></div>
+
+                    <button type="button" id="btnStartDuty" class="btn-start-duty" onclick="window.startDutyFromConfig()">
+                        <span class="material-symbols-outlined">play_arrow</span>
+                        <span>Rozpocznij obsługę (GPS + Alarmy)</span>
                     </button>
                 </div>
+            </div>
 
+            <!-- SEKCJA ULUBIONE I OSTATNIE POCIĄGI -->
+            <div id="searchRecentBox" style="display:none;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding: 0 4px; gap: 8px;">
-                    <span id="recentSectionTitle" style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Ulubione i ostatnie stacje</span>
+                    <span id="recentSectionTitle" style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Ulubione i ostatnie pociągi</span>
                     <button type="button" id="btnClearRecentHistory" onclick="window.clearRecentHistory()" style="background: transparent; border: none; color: var(--text-muted); font-size: 0.8rem; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 4px 6px;">
                         <span class="material-symbols-outlined" style="font-size: 1.1rem;">delete_sweep</span> Wyczyść ostatnie
                     </button>
                 </div>
-
-                <div id="recentStationsContainer"></div>
-                <div id="recentTrainsContainer" style="display:none;"></div>
+                <div id="recentTrainsContainer"></div>
             </div>
         </div>
 
@@ -762,7 +582,7 @@
         <div id="mainStatusBox">STATUS</div>
         <div id="detailsList" class="details-container"></div>
     </div>
-         
+
     <!-- Przyklejany pasek nagłówka trasy pociągu -->
     <div id="stickyTrainHeaderBar" class="sticky-train-header-bar" aria-hidden="true" role="button" tabindex="-1" onclick="window.scrollToTrainHeaderTop()" title="Kliknij, aby wrócić na górę trasy">
         <div class="sticky-train-header-inner">
@@ -778,11 +598,11 @@
     <div id="trainFabContainer" class="fab-container" style="display: none;">
         <div id="delayStatusPopover" class="delay-status-popover" style="display: none;"></div>
         <div id="speedStatusPopover" class="delay-status-popover" style="display: none;"></div>
-        <button type="button" class="fab-btn fab-speed speed-idle" id="fabSpeedBtn" onclick="window.handleSpeedFabClick()" aria-label="Prędkość pociągu (GPS) i alarm stacyjny" title="Prędkość aktualna (GPS) i alarm stacyjny — kliknij, aby otworzyć">
+        <button type="button" class="fab-btn fab-speed speed-idle" id="fabSpeedBtn" onclick="window.handleSpeedFabClick()" aria-label="Prędkość pociągu (GPS) i alarm stacyjny" title="Prędkość aktualna (GPS) i alarm stacyjny">
             <span class="fab-speed-val" id="fabSpeedVal">--</span>
             <span class="fab-speed-unit">km/h</span>
         </button>
-        <button type="button" class="fab-btn fab-delay-status" id="fabDelayStatusBtn" onclick="window.toggleDelayStatusPopover()" aria-label="Ważność pakietu opóźnień PLK" title="Ważność pakietu opóźnień PLK-API_DELAY (cykl 10 min)">
+        <button type="button" class="fab-btn fab-delay-status" id="fabDelayStatusBtn" onclick="window.toggleDelayStatusPopover()" aria-label="Ważność pakietu opóźnień PLK" title="Ważność pakietu opóźnień PLK-API_DELAY">
             <span class="material-symbols-outlined" id="fabDelayStatusIcon">cloud_done</span>
             <span class="fab-delay-mini-badge" id="fabDelayStatusBadge">--</span>
         </button>
@@ -797,21 +617,16 @@
         </button>
     </div>
 
-
-
-    <!-- Modale telemetrii i PWA -->
+    <!-- Modal Telemetrii -->
     <div id="telemetryModal" class="menu-overlay" style="display:none; justify-content:center; align-items:center; padding: 20px; z-index: 10000; background: var(--bg-gradient); overflow-y: auto;">
         <div class="glass-modal" style="width:100%; max-width:500px; padding:26px 22px; text-align:center; max-height: 90vh; overflow-y: auto; box-shadow: 0 12px 36px rgba(0,0,0,0.45); border-radius: 18px;">
             <div style="display: inline-flex; align-items: center; justify-content: center; width: 62px; height: 62px; border-radius: 50%; background: var(--primary-bg-subtle); color: var(--primary); margin-bottom: 12px;">
-                <span class="material-symbols-outlined" style="font-size: 2.4rem;">train</span>
+                <span class="material-symbols-outlined" style="font-size: 2.4rem;">notifications_active</span>
             </div>
-            <h3 style="margin: 0 0 6px 0; color:var(--text-main); font-size: 1.35rem; font-weight: 800;">Witaj w Asystencie Kas!</h3>
-            <p style="margin: 0 0 16px 0; font-size: 0.88rem; color: var(--text-muted);">Aplikacja dla drużyn konduktorskich z pełnym wsparciem trybu Offline.</p>
-            
+            <h3 style="margin: 0 0 6px 0; color:var(--text-main); font-size: 1.35rem; font-weight: 800;">Witaj w Stacja Alert!</h3>
+            <p style="margin: 0 0 16px 0; font-size: 0.88rem; color: var(--text-muted);">Asystent obsługi pociągu z alarmami GPS, lektorem TTS i podglądem opóźnień LIVE.</p>
+
             <div style="font-size:0.87rem; color:var(--text-muted); margin-bottom:20px; text-align: left; line-height: 1.55; background: rgba(0,0,0,0.15); padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border-color);">
-                <p style="margin: 0 0 10px 0; color: var(--text);">
-                    Aby zapewnić niezawodne działanie rozkładów jazdy i kas na szlaku oraz błyskawicznie wykrywać awarie synchronizacji, aplikacja korzysta z automatycznej diagnostyki technicznej.
-                </p>
                 <div style="display: flex; flex-direction: column; gap: 7px; font-size: 0.83rem;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <span class="material-symbols-outlined" style="color: var(--open); font-size: 1.15rem;">my_location</span>
@@ -819,21 +634,21 @@
                     </div>
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <span class="material-symbols-outlined" style="color: var(--open); font-size: 1.15rem;">security</span>
-                        <span><strong>Brak danych osobowych:</strong> aplikacja nie gromadzi żadnych danych osobowych ani haseł.</span>
+                        <span><strong>Brak danych osobowych:</strong> aplikacja nie zbiera haseł ani danych osobowych.</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <span class="material-symbols-outlined" style="color: var(--open); font-size: 1.15rem;">sync</span>
-                        <span><strong>Diagnostyka szlaku:</strong> anonimowe logi błędów pobierania baz w pociągu.</span>
+                        <span><strong>Diagnostyka szlaku:</strong> anonimowe logi błędów synchronizacji rozkładów.</span>
                     </div>
                 </div>
                 <p style="margin: 10px 0 0 0; font-size: 0.8rem; text-align: center; color: var(--text-muted);">
-                    Zgodę możesz w każdej chwili zmienić w <a href="polityka.html" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 600; text-decoration: underline;">Polityce prywatności</a>.
+                    Zgodę możesz zmienić w <a href="polityka.html" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 600; text-decoration: underline;">Polityce prywatności</a>.
                 </p>
             </div>
 
             <div style="display: flex; flex-direction: column; gap: 8px;">
                 <button class="btn-sync" onclick="window.acceptTelemetry()" style="margin:0; width:100%; min-height:48px; background: var(--open); color: #ffffff; font-size: 1.02rem; font-weight: 700; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35); border: none; cursor: pointer;">
-                    <span class="material-symbols-outlined" style="font-size: 1.3rem;">check_circle</span> Włącz ulepszenia i przejdź do aplikacji
+                    <span class="material-symbols-outlined" style="font-size: 1.3rem;">check_circle</span> Przejdź do aplikacji
                 </button>
                 <button type="button" onclick="window.rejectTelemetry()" style="margin:0; background: transparent; border: none; color: var(--text-muted); font-size: 0.83rem; text-decoration: underline; cursor: pointer; padding: 8px 12px; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; width: 100%;">
                     Uruchom bez telemetrii diagnostycznej
@@ -842,46 +657,14 @@
         </div>
     </div>
 
-    <!-- Dolny arkusz / modal instalacji PWA (Wariant A — Android, iOS, WebView, fallback) -->
-    <div id="pwaInstallSheet" class="menu-overlay pwa-sheet-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="pwaSheetTitle">
-        <div class="glass-modal pwa-sheet-card">
-            <div class="pwa-sheet-handle" aria-hidden="true"></div>
-            <div class="pwa-sheet-head">
-                <img src="favicon.svg" alt="Asystent Kas Biletowych" class="pwa-sheet-app-icon" width="48" height="48">
-                <div class="pwa-sheet-head-copy">
-                    <span class="pwa-sheet-badge" id="pwaSheetBadge">ZALECANE DLA DRUŻYN</span>
-                    <h3 id="pwaSheetTitle" class="pwa-sheet-title">Zainstaluj Asystenta Kas na telefonie</h3>
-                </div>
-            </div>
-            <ul class="pwa-sheet-benefits">
-                <li>
-                    <span class="material-symbols-outlined" aria-hidden="true">wifi_off</span>
-                    <span><strong>Pełny tryb OFFLINE</strong> — kasy i rozkłady działają nawet w tunelu i bez zasięgu.</span>
-                </li>
-                <li>
-                    <span class="material-symbols-outlined" aria-hidden="true">bookmark_added</span>
-                    <span><strong>Trwała pamięć ustawień</strong> — system nie wyczyści Twojej sekcji DK ani ulubionych.</span>
-                </li>
-                <li>
-                    <span class="material-symbols-outlined" aria-hidden="true">bolt</span>
-                    <span><strong>Błyskawiczny start z ikony</strong> — pełny ekran jak zwykła aplikacja, bez paska przeglądarki.</span>
-                </li>
-            </ul>
-            <div id="pwaSheetDynamicBody" class="pwa-sheet-dynamic-body"></div>
-            <button type="button" id="pwaSheetSnoozeBtn" class="pwa-sheet-snooze-btn" onclick="window.closePwaInstallSheet(true)">
-                Przypomnij jutro
-            </button>
-        </div>
-    </div>
-
     <!-- Loader pociągu -->
     <div id="trainLoaderOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: var(--bg-gradient); z-index: 100000; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; padding: 20px; text-align: center;">
-        <h2 style="color: var(--text-main); margin-bottom: 5px;">Synchronizacja bazy...</h2>
-        <p id="trainLoaderSubtext" style="color: var(--text-muted); font-size: 0.92rem; margin: 0 0 12px 0;">Proszę czekać, pociąg przywozi nowe dane.</p>
+        <h2 style="color: var(--text-main); margin-bottom: 5px;">Synchronizacja rozkładów...</h2>
+        <p id="trainLoaderSubtext" style="color: var(--text-muted); font-size: 0.92rem; margin: 0 0 12px 0;">Proszę czekać, pobieram aktualny rozkład i punkty GPS.</p>
         <div id="trainProgressText" style="font-size: 2rem; font-weight: 900; color: var(--primary); margin-bottom: 30px; font-variant-numeric: tabular-nums;">0%</div>
         <div class="train-container" id="train-dynamic-composition"></div>
         <button type="button" id="btnMinimizeSync" onclick="window.minimizeSyncToBackground()" style="display: none; margin-top: 32px; padding: 12px 22px; min-height: 48px; max-width: 340px; width: 100%; border-radius: 10px; background: var(--glass-bg); border: 1.5px solid var(--primary); color: var(--primary); font-weight: 700; font-size: 0.95rem; cursor: pointer; align-items: center; justify-content: center; gap: 8px; box-shadow: var(--shadow); transition: all 0.2s ease;">
-            <span class="material-symbols-outlined icon-sm">open_in_full</span> Kontynuuj w tle (użyj obecnych danych)
+            <span class="material-symbols-outlined icon-sm">open_in_full</span> Kontynuuj w tle
         </button>
     </div>
 

@@ -1,0 +1,83 @@
+name: Build & Publish Stacja Alert Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 'Opis zmian w wydaniu (opcjonalnie)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure Android release signing (if secrets are provided)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/release.keystore
+            cat <<EOF > android/signing.properties
+          storeFile=release.keystore
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+            echo "build_type=release" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured."
+          else
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+            echo "WARNING: Signing secrets not set — building debug APK."
+          fi
+
+      - name: Build APK, OTA web bundle & update-manifest.json
+        env:
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+        run: node scripts/build-release.mjs ${{ steps.signing.outputs.build_type }}
+
+      - name: Clean temporary signing secrets
+        if: always()
+        run: rm -f android/release.keystore android/signing.properties
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v1.0.0-run-{0}', github.run_number) }}
+          name: Stacja Alert ${{ github.ref_type == 'tag' && github.ref_name || format('v1.0.0-run-{0}', github.run_number) }}
+          generate_release_notes: true
+          files: |
+            dist-apk/StacjaAlert-*.apk
+            dist-apk/stacja-alert-web.zip
+            dist-apk/update-manifest.json

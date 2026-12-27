@@ -1,51 +1,36 @@
-# Asystent Kas Biletowych (AKB-app) — Aplikacja Android APK
+# Stacja Alert (`pl.stacjaalert.app`)
 
-Natywna, **wyłącznie kliencka** aplikacja mobilna na system Android (**Capacitor 8**) będąca alternatywą dla aplikacji webowej PWA **Asystent Kas Biletowych (AKB)** (`kasy.biletowe`).
+Lekka, kliencka aplikacja Android (Capacitor 8 + natywne usługi Java) dla drużyn pociągowych PKP Intercity.
+Zaprojektowana specjalnie pod niezawodne informowanie o zbliżaniu się i wjeździe na stacje z pełnym wsparciem trybu offline.
 
-> Aplikacja zawiera wyłącznie moduły klienckie dla drużyn konduktorskich i pracowników kolejowych (`pl.akb.asystent`). Panele edytorskie i administracyjne pozostają wyłącznie w wersji webowej w repozytorium `kasy.biletowe`.
+## Główne funkcje
+- **Konfiguracja obsługi (OD → DO):** wybór pociągu po numerze lub nazwie oraz stacji początkowej (**OD**) i końcowej (**DO**) obsługiwanego odcinka.
+- **Aktywny widok trasy:** godziny przyjazdów/odjazdów, opóźnienia LIVE i odhaczenia wykonania (`train-delay-ic`), planowy peron/tor, kanały radiowe (`R1–R7`), `GSM-R`, obowiązkowa rezerwacja `[R]` oraz granice Zakładów PKP IC.
+- **Alarmy zbliżania i wjazdu (GPS w tle):**
+  - **5 km przed stacją** (lub 50% krótkiego szlaku): 3× gong PKP (`akb_ding_dong_3x.wav`) + polski offline lektor TTS (*„Zbliżasz się do stacji...”*).
+  - **≤ 500 m od stacji:** osobny, dwukrotny gong potwierdzający wjazd na stację (`akb_station_arrival.wav`).
+- **Hybrydowe zakończenie obsługi:** automatyczne wykrywanie dotarcia do stacji **DO** na podstawie połączenia GPS + potwierdzeń wykonania w bazie PLK (z opcją natychmiastowego zakończenia 1 kliknięciem z powiadomienia).
+- **Kanał krytyczny i praca ponad oszczędzaniem baterii:** dedykowany panel gotowości uprawnień (GPS, GPS w tle „Zawsze”, Powiadomienia, Bateria bez ograniczeń, dostęp DND) pozwalający alarmom przebijać tryb „Nie przeszkadzać” oraz wyciszenie telefonu (`USAGE_ALARM`).
+- **Hybrydowe aktualizacje z publicznego GitHub Releases:**
+  - **OTA (`stacja-alert-web.zip` + SHA-256 + auto-rollback):** natychmiastowa aktualizacja warstwy web bez reinstalacji APK.
+  - **Nakładkowa aktualizacja APK:** automatyczne pobranie i instalacja nowej wersji APK gdy wymagane są zmiany natywne.
 
-## Główne możliwości APK
-
-- **Pełna praca Offline-First:** wszystkie biblioteki (Firebase 10.12.2 ESM, LocalForage, Confetti, Leaflet, Material Symbols) są spakowane lokalnie w APK bez zależności od CDN podczas rozruchu.
-- **Natywne śledzenie GPS w tle (`AkbTrackingService`):** usługa pierwszoplanowa Androida (`foregroundServiceType="location"`, `PARTIAL_WAKE_LOCK`) śledząca pociąg i wyzwalająca głośne alarmy zbliżania do stacji także przy zgaszonym ekranie.
-- **Wyjątek optymalizacji baterii:** wbudowany przycisk w menu bocznym pozwalający wyłączyć ograniczanie pracy w tle przez system Android.
-- **Integracja z Androidem:** natywny przycisk Wstecz (modale → podstrony → podwójny wstecz do wyjścia), Chrome Custom Tabs dla linków zewnętrznych, dopasowanie kolorów paska stanu i nawigacji (`StatusBar` / `SystemBars`), udostępnianie produkcyjnych linków.
-
-## Struktura projektu
-
-- `web/` — źródła klienckie aplikacji (`index.html`, `history.html`, `polityka.html`, `odmowa.html`, `index_old.html`, `css/`, `js/`, `img/`, `env.js`, `firebase-config.js`, `footer.js`).
-- `android/` — natywny projekt Android / Gradle (`pl.akb.asystent`) wraz z usługą `AkbTrackingService.java` i pluginem `AkbBackgroundTrackingPlugin.java`.
-- `scripts/` — skrypty budowania (`download-vendor.mjs`, `prepare-web.mjs`, `generate-icons.py`, `build-apk.mjs`).
-- `material_offline/` — lokalne czcionki ikon Material Symbols dla pracy 100% offline.
-
-## Wymagania do budowania APK
-
-- **Node.js 20+** i **npm**
-- **JDK 21** (np. `brew install openjdk@21`)
-- **Android SDK** (`ANDROID_HOME`, np. `~/Library/Android/sdk`)
-- **Python 3 + Pillow** (opcjonalnie, wyłącznie do regeneracji ikon przez `npm run apk:icons` na macOS)
-
-## Budowanie APK
+## Budowanie lokalne
+Wymagania: Node.js 20+, JDK 21, Android SDK (`ANDROID_HOME` lub `~/Library/Android/sdk`).
 
 ```bash
 npm install
-npm run apk
+npm run apk          # buduje dist-apk/StacjaAlert-vX.Y.Z-bN.apk
+npm run apk:release  # buduje APK + stacja-alert-web.zip + update-manifest.json
 ```
 
-Gotowy plik instalacyjny pojawi się w katalogu `dist-apk/` jako `AKB-v<APP_VERSION>-b<APP_BUILD>.apk` (wersja i `versionCode` odczytywane są automatycznie z `web/env.js`).
+## Publikacja aktualizacji (GitHub Actions)
+1. Dodaj w ustawieniach repozytorium GitHub (*Settings → Secrets and variables → Actions*) sekrety podpisu:
+   - `KEYSTORE_BASE64` (zakodowany plik `.keystore`)
+   - `KEYSTORE_PASSWORD`
+   - `KEY_ALIAS`
+   - `KEY_PASSWORD`
+2. Podbij `APP_VERSION` i `APP_BUILD` w `web/env.js` (oraz `NATIVE_VERSION_CODE` + `versionCode` w `android/app/build.gradle` wyłącznie przy zmianach natywnych Java/Manifest).
+3. Wypchnij tag (np. `git tag v1.0.1 && git push origin v1.0.1`) — GitHub Actions automatycznie zbuduje i opublikuje Release z plikami `StacjaAlert-*.apk`, `stacja-alert-web.zip` oraz `update-manifest.json`.
 
-Dostępne komendy:
-- `npm run apk` — buduje paczkę offline `dist-web/`, wykonuje `cap sync android` i kompiluje podpisany build `release`.
-- `npm run apk:debug` — kompiluje wariant `debug`.
-- `npm run apk:prepare` — przygotowuje wyłącznie paczkę offline `dist-web/`.
-- `npm run apk:icons` — regeneruje adaptacyjne ikony Androida i splash logo z `web/favicon.svg`.
-
-## Podpisywanie wydań (Release Signing)
-
-Pliki kluczy (`*.keystore`, `*.jks`) oraz konfiguracja `android/signing.properties` są ignorowane przez Git.
-
-Aby podpisywać lokalne buildy własnym kluczem:
-1. Skopiuj `android/signing.properties.example` jako `android/signing.properties` i uzupełnij dane klucza, **lub**
-2. Ustaw zmienne środowiskowe: `AKB_KEYSTORE_PATH`, `AKB_KEYSTORE_PASSWORD`, `AKB_KEY_ALIAS`, `AKB_KEY_PASSWORD`.
-
-Bez konfiguracji klucza Gradle używa standardowego klucza debugowego Androida.
+> **Bezpieczeństwo:** Repozytorium jest publiczne — pliki `*.keystore`, `*.jks`, `android/signing.properties`, `android/local.properties`, `dist-web/` i `dist-apk/` są wykluczone w `.gitignore` i nigdy nie mogą trafiać do Gita.

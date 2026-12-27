@@ -1,4 +1,4 @@
-package pl.akb.asystent;
+package pl.stacjaalert.app;
 
 import android.content.Context;
 import android.content.Intent;
@@ -17,12 +17,12 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Natywny syntezator mowy (Android TextToSpeech) dla aplikacji AKB APK.
- * Działa w pełni offline, również w tle i przy zablokowanym ekranie (wewnątrz AkbTrackingService).
- * Po wybrzmieniu 3-krotnego gongu zbliżania wypowiada komunikat „Zbliżasz się do stacji ...”,
- * rozwijając kolejowe skróty PKP oraz szanując tryb cichy i aktywne rozmowy telefoniczne.
+ * Natywny syntezator mowy (Android TextToSpeech) dla aplikacji Stacja Alert.
+ * Działa w pełni offline, w tle i przy zablokowanym ekranie.
+ * Obsługuje tryb krytyczny (USAGE_ALARM / STREAM_ALARM — przebija wyciszenie i DND)
+ * oraz tryb standardowy (szanujący wyciszenie), zawsze pomijając aktywne rozmowy telefoniczne.
  */
-public final class AkbTtsSpeaker {
+public final class StationTtsSpeaker {
 
     public interface StatusCallback {
         void onStatus(boolean available, String status);
@@ -47,10 +47,11 @@ public final class AkbTtsSpeaker {
     private static Runnable pendingSpeakTask;
     private static Runnable pendingFocusReleaseTask;
     private static String queuedSpeechText;
+    private static boolean queuedCriticalMode = true;
     private static AudioFocusRequest activeFocusRequest;
     private static final AudioManager.OnAudioFocusChangeListener DUMMY_FOCUS_LISTENER = focusChange -> {};
 
-    private AkbTtsSpeaker() {}
+    private StationTtsSpeaker() {}
 
     public static synchronized void warmup(Context ctx) {
         ensureInitialized(ctx, null);
@@ -94,7 +95,7 @@ public final class AkbTtsSpeaker {
         MAIN_HANDLER.post(() -> {
             try {
                 tts = new TextToSpeech(appContext, status -> {
-                    synchronized (AkbTtsSpeaker.class) {
+                    synchronized (StationTtsSpeaker.class) {
                         initializing = false;
                         if (status == TextToSpeech.SUCCESS && tts != null) {
                             int langRes = tts.setLanguage(PL_LOCALE);
@@ -109,7 +110,6 @@ public final class AkbTtsSpeaker {
                                 statusCode = "ready";
                                 tts.setSpeechRate(0.95f);
                                 tts.setPitch(1.0f);
-                                configureTtsAudioAttributes(tts);
                                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                                     @Override public void onStart(String utteranceId) {}
                                     @Override public void onDone(String utteranceId) { releaseAudioFocusSafely(); }
@@ -120,8 +120,9 @@ public final class AkbTtsSpeaker {
                             ready = true;
                             if (polishSupported && queuedSpeechText != null) {
                                 String toSpeak = queuedSpeechText;
+                                boolean crit = queuedCriticalMode;
                                 queuedSpeechText = null;
-                                speakNowInternal(toSpeak);
+                                speakNowInternal(toSpeak, crit);
                             }
                         } else {
                             ready = true;
@@ -135,7 +136,7 @@ public final class AkbTtsSpeaker {
                     }
                 });
             } catch (Exception e) {
-                synchronized (AkbTtsSpeaker.class) {
+                synchronized (StationTtsSpeaker.class) {
                     initializing = false;
                     ready = true;
                     polishSupported = false;
@@ -149,22 +150,18 @@ public final class AkbTtsSpeaker {
         });
     }
 
-    private static void configureTtsAudioAttributes(TextToSpeech engine) {
+    private static void applyTtsAudioAttributes(TextToSpeech engine, boolean criticalMode) {
         if (engine == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return;
         try {
             AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setUsage(criticalMode ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_NOTIFICATION_EVENT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build();
             engine.setAudioAttributes(attrs);
         } catch (Exception ignored) {}
     }
 
-    /**
-     * Planuje wypowiedzenie komunikatu „Zbliżasz się do stacji <Nazwa>” z opóźnieniem
-     * (domyślnie 2700 ms, tuż po zakończeniu 3-krotnego gongu akb_ding_dong_3x.wav).
-     */
-    public static synchronized void speakApproachAfterChime(Context ctx, String rawStationName, long delayMs) {
+    public static synchronized void speakApproachAfterChime(Context ctx, String rawStationName, long delayMs, boolean criticalMode) {
         if (ctx != null) {
             appContext = ctx.getApplicationContext();
         }
@@ -172,7 +169,6 @@ public final class AkbTtsSpeaker {
         if (spokenStation.isEmpty()) return;
         final String phrase = "Zbliżasz się do stacji " + spokenStation;
 
-        // Rozgrzej silnik TTS od razu w trakcie grania gongu, żeby po delayMs był natychmiast gotowy
         ensureInitialized(appContext, null);
 
         if (pendingSpeakTask != null) {
@@ -183,39 +179,42 @@ public final class AkbTtsSpeaker {
 
         long safeDelay = Math.max(0L, delayMs);
         pendingSpeakTask = () -> {
-            synchronized (AkbTtsSpeaker.class) {
+            synchronized (StationTtsSpeaker.class) {
                 pendingSpeakTask = null;
                 if (!ready) {
                     queuedSpeechText = phrase;
+                    queuedCriticalMode = criticalMode;
                     ensureInitialized(appContext, null);
                     return;
                 }
                 if (!polishSupported || tts == null) {
                     return;
                 }
-                speakNowInternal(phrase);
+                speakNowInternal(phrase, criticalMode);
             }
         };
         MAIN_HANDLER.postDelayed(pendingSpeakTask, safeDelay);
     }
 
-    private static void speakNowInternal(String phrase) {
+    private static void speakNowInternal(String phrase, boolean criticalMode) {
         if (appContext == null || tts == null || !polishSupported) return;
-        if (!canSpeakPolitely(appContext)) return;
+        if (!canSpeakNow(appContext, criticalMode)) return;
 
-        requestAudioFocusSafely(appContext);
+        applyTtsAudioAttributes(tts, criticalMode);
+        requestAudioFocusSafely(appContext, criticalMode);
 
+        int streamType = criticalMode ? AudioManager.STREAM_ALARM : AudioManager.STREAM_NOTIFICATION;
         try {
-            String utteranceId = "akb_approach_" + System.currentTimeMillis();
+            String utteranceId = "stacja_alert_approach_" + System.currentTimeMillis();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 Bundle params = new Bundle();
-                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_NOTIFICATION);
+                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType);
                 params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
                 tts.speak(phrase, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
             } else {
                 @SuppressWarnings("deprecation")
                 java.util.HashMap<String, String> legacyParams = new java.util.HashMap<>();
-                legacyParams.put(TextToSpeech.Engine.KEY_PARAM_STREAM, String.valueOf(AudioManager.STREAM_NOTIFICATION));
+                legacyParams.put(TextToSpeech.Engine.KEY_PARAM_STREAM, String.valueOf(streamType));
                 legacyParams.put(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId);
                 tts.speak(phrase, TextToSpeech.QUEUE_FLUSH, legacyParams);
             }
@@ -223,40 +222,42 @@ public final class AkbTtsSpeaker {
             if (pendingFocusReleaseTask != null) {
                 MAIN_HANDLER.removeCallbacks(pendingFocusReleaseTask);
             }
-            pendingFocusReleaseTask = AkbTtsSpeaker::releaseAudioFocusSafely;
+            pendingFocusReleaseTask = StationTtsSpeaker::releaseAudioFocusSafely;
             MAIN_HANDLER.postDelayed(pendingFocusReleaseTask, 10000L);
         } catch (Exception ignored) {
             releaseAudioFocusSafely();
         }
     }
 
-    private static boolean canSpeakPolitely(Context ctx) {
+    private static boolean canSpeakNow(Context ctx, boolean criticalMode) {
         try {
             AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
             if (am == null) return true;
-            // Nie przerywaj aktywnej rozmowy telefonicznej ani dzwonka
+            // Nigdy nie przerywaj trwającej rozmowy telefonicznej
             int mode = am.getMode();
             if (mode == AudioManager.MODE_IN_CALL
                 || mode == AudioManager.MODE_IN_COMMUNICATION
                 || mode == AudioManager.MODE_RINGTONE) {
                 return false;
             }
-            // Szanuj tryb wyciszenia i samych wibracji
-            int ringer = am.getRingerMode();
-            if (ringer == AudioManager.RINGER_MODE_SILENT || ringer == AudioManager.RINGER_MODE_VIBRATE) {
-                return false;
+            // W trybie krytycznym przebijamy wyciszenie/DND (strumień ALARM); w zwykłym szanujemy wyciszenie
+            if (!criticalMode) {
+                int ringer = am.getRingerMode();
+                if (ringer == AudioManager.RINGER_MODE_SILENT || ringer == AudioManager.RINGER_MODE_VIBRATE) {
+                    return false;
+                }
             }
         } catch (Exception ignored) {}
         return true;
     }
 
-    private static void requestAudioFocusSafely(Context ctx) {
+    private static void requestAudioFocusSafely(Context ctx, boolean criticalMode) {
         try {
             AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
             if (am == null) return;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                    .setUsage(criticalMode ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_NOTIFICATION_EVENT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build();
                 activeFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -266,10 +267,11 @@ public final class AkbTtsSpeaker {
                     .build();
                 am.requestAudioFocus(activeFocusRequest);
             } else {
+                int stream = criticalMode ? AudioManager.STREAM_ALARM : AudioManager.STREAM_NOTIFICATION;
                 @SuppressWarnings("deprecation")
                 int ignored = am.requestAudioFocus(
                     DUMMY_FOCUS_LISTENER,
-                    AudioManager.STREAM_NOTIFICATION,
+                    stream,
                     AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
                 );
             }
@@ -321,10 +323,6 @@ public final class AkbTtsSpeaker {
         }
     }
 
-    /**
-     * Normalizuje nazwę stacji kolejowej z bazy AKB (zwykle WIELKIE LITERY i skróty PKP)
-     * na naturalną polską wymowę, aby syntezator nie literował słów (np. HEL, GŁ., WSCH.).
-     */
     public static String formatStationNameForSpeech(String raw) {
         if (raw == null) return "";
         String cleaned = raw.trim().replaceAll("\\s+", " ");
@@ -339,7 +337,6 @@ public final class AkbTtsSpeaker {
             }
         }
 
-        // Rozwiń typowe skróty kolejowe PKP z zachowaniem rodzaju gramatycznego
         String s = lower;
         s = s.replaceAll("\\bgł\\.(?=\\s|$)", isFeminine ? "główna" : "główny");
         s = s.replaceAll("\\bgł(?=\\s|$)", isFeminine ? "główna" : "główny");

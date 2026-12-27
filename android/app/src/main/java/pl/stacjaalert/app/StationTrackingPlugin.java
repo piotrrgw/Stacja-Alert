@@ -1,6 +1,7 @@
-package pl.akb.asystent;
+package pl.stacjaalert.app;
 
 import android.Manifest;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -14,6 +15,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -24,20 +26,22 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Mostek Capacitor łączący JavaScript (AKB Client APK) z natywną usługą AkbTrackingService,
- * natywnym odczytem GPS LocationManager, powiadomieniami alarmu 3x ding-dong i wjazdu 500 m,
- * syntezatorem mowy TTS (AkbTtsSpeaker) oraz wyjątkiem optymalizacji baterii Androida.
+ * Mostek Capacitor łączący warstwę webową Stacja Alert z:
+ * - natywną usługą śledzenia GPS i hybrydowym zakończeniem obsługi (StationTrackingService),
+ * - natywnym odczytem LocationManager,
+ * - kanałami krytycznymi (DND bypass + USAGE_ALARM) i wyjątkiem optymalizacji baterii,
+ * - syntezatorem mowy TTS (StationTtsSpeaker).
  */
-@CapacitorPlugin(name = "AkbBackgroundTracking")
-public class AkbBackgroundTrackingPlugin extends Plugin {
+@CapacitorPlugin(name = "StationTracking")
+public class StationTrackingPlugin extends Plugin {
 
-    private static volatile AkbBackgroundTrackingPlugin activeInstance;
+    private static volatile StationTrackingPlugin activeInstance;
 
     @Override
     public void load() {
         super.load();
         activeInstance = this;
-        AkbTrackingService.ensureChannels(getContext());
+        StationTrackingService.ensureChannels(getContext());
     }
 
     @Override
@@ -62,13 +66,13 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
     }
 
     public static void emitLocationFromService(Location loc, boolean isAccurate) {
-        AkbBackgroundTrackingPlugin inst = activeInstance;
+        StationTrackingPlugin inst = activeInstance;
         if (inst == null || loc == null) return;
         inst.notifyListeners("locationUpdate", locationToJsObject(loc, isAccurate));
     }
 
     public static void emitStationAlertFromService(String stationName, double distanceKm, String alertKey) {
-        AkbBackgroundTrackingPlugin inst = activeInstance;
+        StationTrackingPlugin inst = activeInstance;
         if (inst == null) return;
         JSObject data = new JSObject();
         data.put("stationName", stationName);
@@ -78,7 +82,7 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
     }
 
     public static void emitStationArrivalFromService(String stationName, double distanceKm, String arrivalKey) {
-        AkbBackgroundTrackingPlugin inst = activeInstance;
+        StationTrackingPlugin inst = activeInstance;
         if (inst == null) return;
         JSObject data = new JSObject();
         data.put("stationName", stationName);
@@ -87,12 +91,112 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
         inst.notifyListeners("stationArrivalFired", data);
     }
 
+    public static void emitDutyCompletedFromService(String trainKey, String toStation, String reason) {
+        StationTrackingPlugin inst = activeInstance;
+        if (inst == null) return;
+        JSObject data = new JSObject();
+        data.put("trainKey", trainKey);
+        data.put("toStation", toStation);
+        data.put("reason", reason);
+        inst.notifyListeners("dutyCompleted", data);
+    }
+
     public static void emitTrackingStoppedFromService() {
-        AkbBackgroundTrackingPlugin inst = activeInstance;
+        StationTrackingPlugin inst = activeInstance;
         if (inst == null) return;
         JSObject data = new JSObject();
         data.put("reason", "notification_action");
         inst.notifyListeners("trackingStopped", data);
+    }
+
+    @PluginMethod
+    public void getPermissionsStatus(PluginCall call) {
+        Context ctx = getContext();
+        boolean hasFine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean hasCoarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean hasBgLoc = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            hasBgLoc = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        }
+        boolean hasNotif = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            hasNotif = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        }
+        boolean dndAccess = checkDndAccess();
+        boolean ignoringBattery = checkIgnoringBattery();
+        boolean canInstall = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ctx.getPackageManager().canRequestPackageInstalls();
+
+        JSObject res = new JSObject();
+        res.put("locationGranted", hasFine || hasCoarse);
+        res.put("locationFine", hasFine);
+        res.put("locationBackground", hasBgLoc);
+        res.put("notifications", hasNotif);
+        res.put("ignoringBatteryOptimizations", ignoringBattery);
+        res.put("dndAccess", dndAccess);
+        res.put("canInstallPackages", canInstall);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void requestBackgroundLocation(PluginCall call) {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            JSObject res = new JSObject();
+            res.put("granted", true);
+            call.resolve(res);
+            return;
+        }
+        boolean already = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (already) {
+            JSObject res = new JSObject();
+            res.put("granted", true);
+            call.resolve(res);
+            return;
+        }
+        try {
+            if (getActivity() != null && Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                ActivityCompat.requestPermissions(getActivity(), new String[] { Manifest.permission.ACCESS_BACKGROUND_LOCATION }, 9012);
+            } else {
+                // Od Androida 11+ system wymaga otwarcia ekranu uprawnień aplikacji ("Lokalizacja -> Zezwalaj zawsze")
+                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                i.setData(Uri.parse("package:" + ctx.getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            }
+            JSObject res = new JSObject();
+            res.put("opened", true);
+            res.put("granted", false);
+            call.resolve(res);
+        } catch (Exception e) {
+            JSObject res = new JSObject();
+            res.put("opened", false);
+            res.put("granted", false);
+            call.resolve(res);
+        }
+    }
+
+    @PluginMethod
+    public void requestDndPolicyAccess(PluginCall call) {
+        if (checkDndAccess()) {
+            JSObject res = new JSObject();
+            res.put("granted", true);
+            res.put("opened", false);
+            call.resolve(res);
+            return;
+        }
+        boolean opened = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                Intent i = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+                opened = true;
+            } catch (Exception ignored) {}
+        }
+        JSObject res = new JSObject();
+        res.put("granted", checkDndAccess());
+        res.put("opened", opened);
+        call.resolve(res);
     }
 
     @PluginMethod
@@ -125,10 +229,9 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
         int maximumAgeMs = call.getInt("maximumAgeMs", 15000);
         long now = System.currentTimeMillis();
 
-        // 1. Jeśli usługa śledzenia w tle ma świeży fix GPS, zwróć go natychmiast
-        Location svcLoc = AkbTrackingService.getLastLocation();
+        Location svcLoc = StationTrackingService.getLastLocation();
         if (svcLoc != null && (now - svcLoc.getTime()) <= maximumAgeMs) {
-            boolean acc = AkbTrackingService.isLastLocationAccurate();
+            boolean acc = StationTrackingService.isLastLocationAccurate();
             if (!enableHighAccuracy || acc) {
                 JSObject res = locationToJsObject(svcLoc, acc);
                 res.put("ok", true);
@@ -146,7 +249,6 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
             return;
         }
 
-        // 2. Sprawdź świeżą ostatnią znaną lokalizację w Android LocationManager
         try {
             Location lastGps = hasFine ? lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) : null;
             if (lastGps != null && (now - lastGps.getTime()) <= maximumAgeMs) {
@@ -166,20 +268,19 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
             }
         } catch (Exception ignored) {}
 
-        // 3. Jednorazowe nasłuchiwanie natywne na głównym Looperze z bezpiecznym timeoutem
         Handler mainHandler = new Handler(Looper.getMainLooper());
         AtomicBoolean finished = new AtomicBoolean(false);
         final Location[] networkFallbackHolder = new Location[] { null };
         final LocationListener[] listenerRef = new LocationListener[2];
 
-        Runnable cleanupAndFinish = () -> {
+        Runnable cleanup = () -> {
             try { if (listenerRef[0] != null) lm.removeUpdates(listenerRef[0]); } catch (Exception ignored) {}
             try { if (listenerRef[1] != null) lm.removeUpdates(listenerRef[1]); } catch (Exception ignored) {}
         };
 
         Runnable timeoutRunnable = () -> {
             if (!finished.compareAndSet(false, true)) return;
-            cleanupAndFinish.run();
+            cleanup.run();
             if (networkFallbackHolder[0] != null) {
                 JSObject res = locationToJsObject(networkFallbackHolder[0], false);
                 res.put("ok", true);
@@ -208,7 +309,7 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
                 if (loc == null) return;
                 if (!finished.compareAndSet(false, true)) return;
                 mainHandler.removeCallbacks(timeoutRunnable);
-                cleanupAndFinish.run();
+                cleanup.run();
                 JSObject res = locationToJsObject(loc, true);
                 res.put("ok", true);
                 call.resolve(res);
@@ -225,7 +326,7 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
                 if (!enableHighAccuracy) {
                     if (!finished.compareAndSet(false, true)) return;
                     mainHandler.removeCallbacks(timeoutRunnable);
-                    cleanupAndFinish.run();
+                    cleanup.run();
                     JSObject res = locationToJsObject(loc, false);
                     res.put("ok", true);
                     call.resolve(res);
@@ -234,7 +335,7 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
                     mainHandler.postDelayed(() -> {
                         if (!finished.compareAndSet(false, true)) return;
                         mainHandler.removeCallbacks(timeoutRunnable);
-                        cleanupAndFinish.run();
+                        cleanup.run();
                         JSObject res = locationToJsObject(networkFallbackHolder[0], false);
                         res.put("ok", true);
                         call.resolve(res);
@@ -280,12 +381,13 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
     @PluginMethod
     public void postStationAlert(PluginCall call) {
         Context ctx = getContext();
-        String title = call.getString("title", "Asystent Kas Biletowych");
+        String title = call.getString("title", "Stacja Alert");
         String body = call.getString("body", "");
-        Integer numId = call.getInt("numericId", AkbTrackingService.NOTIFICATION_ID_ALERT);
-        int notifId = (numId != null && numId > 0) ? numId : AkbTrackingService.NOTIFICATION_ID_ALERT;
+        boolean critical = Boolean.TRUE.equals(call.getBoolean("criticalMode", StationTrackingService.isActiveCriticalMode()));
+        Integer numId = call.getInt("numericId", StationTrackingService.NOTIFICATION_ID_ALERT);
+        int notifId = (numId != null && numId > 0) ? numId : StationTrackingService.NOTIFICATION_ID_ALERT;
         try {
-            AkbTrackingService.postStationAlertNotification(ctx, title, body, notifId);
+            StationTrackingService.postStationAlertNotification(ctx, title, body, notifId, critical);
             JSObject res = new JSObject();
             res.put("posted", true);
             call.resolve(res);
@@ -303,12 +405,11 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
         String stationName = call.getString("stationName", "STACJA TESTOWA");
         Double distKm = call.getDouble("distanceKm", 0.25);
         String trainLabel = call.getString("trainLabel", "Pociąg PKP IC");
+        boolean critical = Boolean.TRUE.equals(call.getBoolean("criticalMode", StationTrackingService.isActiveCriticalMode()));
+        boolean isDutyEnd = Boolean.TRUE.equals(call.getBoolean("isDutyEnd", false));
         try {
-            AkbTrackingService.postStationArrivalNotification(
-                ctx,
-                stationName,
-                distKm != null ? distKm : 0.25,
-                trainLabel
+            StationTrackingService.postStationArrivalNotification(
+                ctx, stationName, distKm != null ? distKm : 0.25, trainLabel, critical, isDutyEnd
             );
             JSObject res = new JSObject();
             res.put("posted", true);
@@ -323,7 +424,7 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
 
     @PluginMethod
     public void checkTtsStatus(PluginCall call) {
-        AkbTtsSpeaker.checkAvailability(getContext(), (available, status) -> {
+        StationTtsSpeaker.checkAvailability(getContext(), (available, status) -> {
             JSObject res = new JSObject();
             res.put("available", available);
             res.put("status", status);
@@ -333,7 +434,7 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
 
     @PluginMethod
     public void openTtsInstall(PluginCall call) {
-        boolean opened = AkbTtsSpeaker.openInstallVoiceData(getContext());
+        boolean opened = StationTtsSpeaker.openInstallVoiceData(getContext());
         JSObject res = new JSObject();
         res.put("opened", opened);
         call.resolve(res);
@@ -342,9 +443,10 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
     @PluginMethod
     public void speakApproachTest(PluginCall call) {
         String stationName = call.getString("stationName", "Stacja Testowa");
-        Integer delayObj = call.getInt("delayMs", (int) AkbTrackingService.TTS_DELAY_AFTER_APPROACH_CHIME_MS);
-        long delayMs = delayObj != null ? Math.max(0L, delayObj.longValue()) : AkbTrackingService.TTS_DELAY_AFTER_APPROACH_CHIME_MS;
-        AkbTtsSpeaker.speakApproachAfterChime(getContext(), stationName, delayMs);
+        Integer delayObj = call.getInt("delayMs", (int) StationTrackingService.TTS_DELAY_AFTER_APPROACH_CHIME_MS);
+        boolean critical = Boolean.TRUE.equals(call.getBoolean("criticalMode", StationTrackingService.isActiveCriticalMode()));
+        long delayMs = delayObj != null ? Math.max(0L, delayObj.longValue()) : StationTrackingService.TTS_DELAY_AFTER_APPROACH_CHIME_MS;
+        StationTtsSpeaker.speakApproachAfterChime(getContext(), stationName, delayMs, critical);
         JSObject res = new JSObject();
         res.put("scheduled", true);
         call.resolve(res);
@@ -365,18 +467,32 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
 
         String trainLabel = call.getString("trainLabel", "Pociąg PKP IC");
         String trainKey = call.getString("trainKey", "TRAIN");
-        boolean alertsEnabled = Boolean.TRUE.equals(call.getBoolean("alertsEnabled", false));
+        String trainNumber = call.getString("trainNumber", "");
+        String operatingDate = call.getString("operatingDate", "");
+        String fromStation = call.getString("fromStation", "");
+        String toStation = call.getString("toStation", "");
+        boolean toIsTerminal = Boolean.TRUE.equals(call.getBoolean("toStationIsTerminal", true));
+        Long toPlannedArrMs = call.getLong("toStationPlannedArrivalMs", 0L);
+        boolean alertsEnabled = Boolean.TRUE.equals(call.getBoolean("alertsEnabled", true));
         boolean ttsEnabled = Boolean.TRUE.equals(call.getBoolean("ttsEnabled", true));
+        boolean criticalMode = Boolean.TRUE.equals(call.getBoolean("criticalMode", true));
         JSArray stopsArr = call.getArray("stops");
         String stopsJson = stopsArr != null ? stopsArr.toString() : "[]";
 
-        Intent intent = new Intent(ctx, AkbTrackingService.class);
-        intent.setAction(AkbTrackingService.ACTION_START);
-        intent.putExtra(AkbTrackingService.EXTRA_TRAIN_LABEL, trainLabel);
-        intent.putExtra(AkbTrackingService.EXTRA_TRAIN_KEY, trainKey);
-        intent.putExtra(AkbTrackingService.EXTRA_STOPS_JSON, stopsJson);
-        intent.putExtra(AkbTrackingService.EXTRA_ALERTS_ENABLED, alertsEnabled);
-        intent.putExtra(AkbTrackingService.EXTRA_TTS_ENABLED, ttsEnabled);
+        Intent intent = new Intent(ctx, StationTrackingService.class);
+        intent.setAction(StationTrackingService.ACTION_START);
+        intent.putExtra(StationTrackingService.EXTRA_TRAIN_LABEL, trainLabel);
+        intent.putExtra(StationTrackingService.EXTRA_TRAIN_KEY, trainKey);
+        intent.putExtra(StationTrackingService.EXTRA_TRAIN_NUMBER, trainNumber);
+        intent.putExtra(StationTrackingService.EXTRA_OPERATING_DATE, operatingDate);
+        intent.putExtra(StationTrackingService.EXTRA_FROM_STATION, fromStation);
+        intent.putExtra(StationTrackingService.EXTRA_TO_STATION, toStation);
+        intent.putExtra(StationTrackingService.EXTRA_TO_IS_TERMINAL, toIsTerminal);
+        intent.putExtra(StationTrackingService.EXTRA_TO_PLANNED_ARR_MS, toPlannedArrMs != null ? toPlannedArrMs : 0L);
+        intent.putExtra(StationTrackingService.EXTRA_STOPS_JSON, stopsJson);
+        intent.putExtra(StationTrackingService.EXTRA_ALERTS_ENABLED, alertsEnabled);
+        intent.putExtra(StationTrackingService.EXTRA_TTS_ENABLED, ttsEnabled);
+        intent.putExtra(StationTrackingService.EXTRA_CRITICAL_MODE, criticalMode);
 
         try {
             ContextCompat.startForegroundService(ctx, intent);
@@ -395,9 +511,9 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
     public void stopTracking(PluginCall call) {
         Context ctx = getContext();
         try {
-            Intent intent = new Intent(ctx, AkbTrackingService.class);
-            intent.setAction(AkbTrackingService.ACTION_STOP);
-            if (AkbTrackingService.isRunning()) {
+            Intent intent = new Intent(ctx, StationTrackingService.class);
+            intent.setAction(StationTrackingService.ACTION_STOP);
+            if (StationTrackingService.isRunning()) {
                 ctx.startService(intent);
             } else {
                 ctx.stopService(intent);
@@ -410,17 +526,16 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
 
     @PluginMethod
     public void setAlertsEnabled(PluginCall call) {
-        if (!AkbTrackingService.isRunning()) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        if (!StationTrackingService.isRunning()) {
             call.resolve();
             return;
         }
-        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
-        Context ctx = getContext();
         try {
-            Intent intent = new Intent(ctx, AkbTrackingService.class);
-            intent.setAction(AkbTrackingService.ACTION_UPDATE_ALERTS);
-            intent.putExtra(AkbTrackingService.EXTRA_ALERTS_ENABLED, enabled);
-            ctx.startService(intent);
+            Intent intent = new Intent(getContext(), StationTrackingService.class);
+            intent.setAction(StationTrackingService.ACTION_UPDATE_ALERTS);
+            intent.putExtra(StationTrackingService.EXTRA_ALERTS_ENABLED, enabled);
+            getContext().startService(intent);
         } catch (Exception ignored) {}
         call.resolve();
     }
@@ -428,39 +543,57 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
     @PluginMethod
     public void setTtsEnabled(PluginCall call) {
         boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
-        if (!AkbTrackingService.isRunning()) {
-            if (!enabled) {
-                AkbTtsSpeaker.cancelPending();
-            }
+        if (!StationTrackingService.isRunning()) {
+            if (!enabled) StationTtsSpeaker.cancelPending();
             call.resolve();
             return;
         }
-        Context ctx = getContext();
         try {
-            Intent intent = new Intent(ctx, AkbTrackingService.class);
-            intent.setAction(AkbTrackingService.ACTION_UPDATE_TTS);
-            intent.putExtra(AkbTrackingService.EXTRA_TTS_ENABLED, enabled);
-            ctx.startService(intent);
+            Intent intent = new Intent(getContext(), StationTrackingService.class);
+            intent.setAction(StationTrackingService.ACTION_UPDATE_TTS);
+            intent.putExtra(StationTrackingService.EXTRA_TTS_ENABLED, enabled);
+            getContext().startService(intent);
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setCriticalMode(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        if (!StationTrackingService.isRunning()) {
+            call.resolve();
+            return;
+        }
+        try {
+            Intent intent = new Intent(getContext(), StationTrackingService.class);
+            intent.setAction(StationTrackingService.ACTION_UPDATE_CRITICAL);
+            intent.putExtra(StationTrackingService.EXTRA_CRITICAL_MODE, enabled);
+            getContext().startService(intent);
         } catch (Exception ignored) {}
         call.resolve();
     }
 
     @PluginMethod
     public void markStationAlerted(PluginCall call) {
-        if (!AkbTrackingService.isRunning()) {
+        if (!StationTrackingService.isRunning()) {
             call.resolve();
             return;
         }
         String alertKey = call.getString("alertKey", "");
         if (alertKey != null && !alertKey.isEmpty()) {
-            Context ctx = getContext();
             try {
-                Intent intent = new Intent(ctx, AkbTrackingService.class);
-                intent.setAction(AkbTrackingService.ACTION_MARK_ALERTED);
-                intent.putExtra(AkbTrackingService.EXTRA_ALERT_KEY, alertKey);
-                ctx.startService(intent);
+                Intent intent = new Intent(getContext(), StationTrackingService.class);
+                intent.setAction(StationTrackingService.ACTION_MARK_ALERTED);
+                intent.putExtra(StationTrackingService.EXTRA_ALERT_KEY, alertKey);
+                getContext().startService(intent);
             } catch (Exception ignored) {}
         }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearCompletedDuty(PluginCall call) {
+        StationTrackingService.clearLastCompletedDuty();
         call.resolve();
     }
 
@@ -470,16 +603,24 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
         boolean hasFine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         boolean hasCoarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         JSObject res = new JSObject();
-        res.put("running", AkbTrackingService.isRunning());
-        res.put("trainKey", AkbTrackingService.getActiveTrainKey());
-        res.put("trainLabel", AkbTrackingService.getActiveTrainLabel());
-        res.put("alertsEnabled", AkbTrackingService.isActiveAlertsEnabled());
-        res.put("ttsEnabled", AkbTrackingService.isActiveTtsEnabled());
+        res.put("running", StationTrackingService.isRunning());
+        res.put("trainKey", StationTrackingService.getActiveTrainKey());
+        res.put("trainLabel", StationTrackingService.getActiveTrainLabel());
+        res.put("fromStation", StationTrackingService.getActiveFromStation());
+        res.put("toStation", StationTrackingService.getActiveToStation());
+        res.put("alertsEnabled", StationTrackingService.isActiveAlertsEnabled());
+        res.put("ttsEnabled", StationTrackingService.isActiveTtsEnabled());
+        res.put("criticalMode", StationTrackingService.isActiveCriticalMode());
         res.put("ignoringBatteryOptimizations", checkIgnoringBattery());
+        res.put("dndAccess", checkDndAccess());
         res.put("hasLocationPermission", hasFine || hasCoarse);
-        Location last = AkbTrackingService.getLastLocation();
+        res.put("lastCompletedDutyKey", StationTrackingService.getLastCompletedDutyKey());
+        res.put("lastCompletedDutyToStation", StationTrackingService.getLastCompletedDutyToStation());
+        res.put("lastCompletedDutyReason", StationTrackingService.getLastCompletedDutyReason());
+        res.put("lastCompletedDutyAtMs", StationTrackingService.getLastCompletedDutyAtMs());
+        Location last = StationTrackingService.getLastLocation();
         if (last != null) {
-            res.put("lastLocation", locationToJsObject(last, AkbTrackingService.isLastLocationAccurate()));
+            res.put("lastLocation", locationToJsObject(last, StationTrackingService.isLastLocationAccurate()));
         }
         call.resolve(res);
     }
@@ -501,7 +642,6 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
             call.resolve(res);
             return;
         }
-
         Context ctx = getContext();
         boolean opened = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -527,12 +667,20 @@ public class AkbBackgroundTrackingPlugin extends Plugin {
     }
 
     private boolean checkIgnoringBattery() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            return true;
-        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
         try {
             PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
             return pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean checkDndAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        try {
+            NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            return nm != null && nm.isNotificationPolicyAccessGranted();
         } catch (Exception e) {
             return false;
         }

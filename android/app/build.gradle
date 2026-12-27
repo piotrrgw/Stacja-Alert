@@ -3,6 +3,7 @@ apply plugin: 'com.android.application'
 def readEnvJsMeta = {
     def ver = "1.0.0"
     def buildNum = 1
+    def nativeCode = 1
     def envFile = file("../../web/env.js")
     if (envFile.exists()) {
         def text = envFile.getText("UTF-8")
@@ -14,8 +15,14 @@ def readEnvJsMeta = {
         if (mBuild.find()) {
             buildNum = Integer.parseInt(mBuild.group(1))
         }
+        def mNative = (text =~ /NATIVE_VERSION_CODE\s*=\s*["']?(\d+)["']?/)
+        if (mNative.find()) {
+            nativeCode = Integer.parseInt(mNative.group(1))
+        } else {
+            nativeCode = buildNum
+        }
     }
-    return [versionName: ver, versionCode: buildNum]
+    return [versionName: ver, versionCode: buildNum, nativeVersionCode: nativeCode]
 }
 
 def loadSigningProps = {
@@ -39,34 +46,37 @@ def loadSigningProps = {
     ]
 }
 
-def akbMeta = readEnvJsMeta()
-def akbSigning = loadSigningProps()
+def appMeta = readEnvJsMeta()
+def appSigning = loadSigningProps()
 
 android {
-    namespace = "pl.akb.asystent"
+    namespace = "pl.stacjaalert.app"
     compileSdk = rootProject.ext.compileSdkVersion
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
-        applicationId "pl.akb.asystent"
+        applicationId "pl.stacjaalert.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode akbMeta.versionCode
-        versionName akbMeta.versionName
+        versionCode appMeta.versionCode
+        versionName appMeta.versionName
+        buildConfigField "int", "NATIVE_VERSION_CODE", "${appMeta.nativeVersionCode}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
 
     signingConfigs {
-        if (akbSigning.enabled) {
-            akbRelease {
-                storeFile akbSigning.storeFile
-                storePassword akbSigning.storePassword
-                keyAlias akbSigning.keyAlias
-                keyPassword akbSigning.keyPassword
+        if (appSigning.enabled) {
+            releaseSigning {
+                storeFile appSigning.storeFile
+                storePassword appSigning.storePassword
+                keyAlias appSigning.keyAlias
+                keyPassword appSigning.keyPassword
             }
         }
     }
@@ -75,10 +85,10 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            signingConfig akbSigning.enabled ? signingConfigs.akbRelease : signingConfigs.debug
+            signingConfig appSigning.enabled ? signingConfigs.releaseSigning : signingConfigs.debug
         }
         debug {
-            signingConfig akbSigning.enabled ? signingConfigs.akbRelease : signingConfigs.debug
+            signingConfig appSigning.enabled ? signingConfigs.releaseSigning : signingConfigs.debug
         }
     }
 }
@@ -109,5 +119,5 @@ try {
         apply plugin: 'com.google.gms.google-services'
     }
 } catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+    logger.info("google-services.json not found, google-services plugin not applied.")
 }

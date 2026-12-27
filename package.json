@@ -1,14 +1,16 @@
 {
-  "name": "akb-app",
-  "version": "6.38.24",
+  "name": "stacja-alert",
+  "version": "1.0.0",
   "private": true,
-  "description": "Asystent Kas Biletowych (AKB) — natywna aplikacja kliencka Android APK (Capacitor 8)",
+  "description": "Stacja Alert — asystent trasy pociągu i alarmów stacyjnych Android APK (Capacitor 8)",
   "scripts": {
     "apk": "node scripts/build-apk.mjs release",
     "apk:debug": "node scripts/build-apk.mjs debug",
+    "apk:release": "node scripts/build-release.mjs",
     "apk:prepare": "node scripts/prepare-web.mjs",
     "apk:vendor": "node scripts/download-vendor.mjs",
     "apk:icons": "python3 scripts/generate-icons.py",
+    "apk:chimes": "python3 scripts/generate-chime.py",
     "cap:sync": "npx cap sync android"
   },
   "dependencies": {

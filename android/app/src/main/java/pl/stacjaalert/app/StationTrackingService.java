@@ -1,0 +1,1259 @@
+package pl.stacjaalert.app;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.graphics.Color;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.media.AudioAttributes;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Natywna usługa pierwszoplanowa (Foreground Service typu location) dla Stacja Alert.
+ * - Śledzi wyłącznie skonfigurowany odcinek obsługi (OD -> DO),
+ * - Obsługuje kanały krytyczne (USAGE_ALARM + bypass DND) oraz tryb standardowy,
+ * - Zachowuje sprawdzony 3x gong zbliżania + lektor TTS oraz 2x gong wjazdu 500 m,
+ * - Hybrydowo wykrywa zakończenie obsługi (GPS + odhaczenia wykonania PLK w train-delay-ic).
+ */
+public class StationTrackingService extends Service {
+
+    public static final String ACTION_START = "pl.stacjaalert.app.TRACKING_START";
+    public static final String ACTION_STOP = "pl.stacjaalert.app.TRACKING_STOP";
+    public static final String ACTION_STOP_FROM_NOTIF = "pl.stacjaalert.app.TRACKING_STOP_NOTIF";
+    public static final String ACTION_FINISH_DUTY_FROM_NOTIF = "pl.stacjaalert.app.TRACKING_FINISH_DUTY_NOTIF";
+    public static final String ACTION_UPDATE_ALERTS = "pl.stacjaalert.app.TRACKING_UPDATE_ALERTS";
+    public static final String ACTION_UPDATE_TTS = "pl.stacjaalert.app.TRACKING_UPDATE_TTS";
+    public static final String ACTION_UPDATE_CRITICAL = "pl.stacjaalert.app.TRACKING_UPDATE_CRITICAL";
+    public static final String ACTION_MARK_ALERTED = "pl.stacjaalert.app.TRACKING_MARK_ALERTED";
+
+    public static final String EXTRA_TRAIN_LABEL = "trainLabel";
+    public static final String EXTRA_TRAIN_KEY = "trainKey";
+    public static final String EXTRA_TRAIN_NUMBER = "trainNumber";
+    public static final String EXTRA_OPERATING_DATE = "operatingDate";
+    public static final String EXTRA_FROM_STATION = "fromStation";
+    public static final String EXTRA_TO_STATION = "toStation";
+    public static final String EXTRA_TO_IS_TERMINAL = "toStationIsTerminal";
+    public static final String EXTRA_TO_PLANNED_ARR_MS = "toStationPlannedArrivalMs";
+    public static final String EXTRA_STOPS_JSON = "stopsJson";
+    public static final String EXTRA_ALERTS_ENABLED = "alertsEnabled";
+    public static final String EXTRA_TTS_ENABLED = "ttsEnabled";
+    public static final String EXTRA_CRITICAL_MODE = "criticalMode";
+    public static final String EXTRA_ALERT_KEY = "alertKey";
+
+    // Kanały powiadomień (osobne dla trybu krytycznego ALARM/DND i zwykłego NOTIFICATION)
+    public static final String CHANNEL_TRACKING_ID = "stacja_alert_tracking_v1";
+    public static final String CHANNEL_APPROACH_CRITICAL_ID = "stacja_alert_approach_critical_v1";
+    public static final String CHANNEL_APPROACH_NORMAL_ID = "stacja_alert_approach_normal_v1";
+    public static final String CHANNEL_ARRIVAL_CRITICAL_ID = "stacja_alert_arrival_critical_v1";
+    public static final String CHANNEL_ARRIVAL_NORMAL_ID = "stacja_alert_arrival_normal_v1";
+    public static final String CHANNEL_DUTY_DONE_ID = "stacja_alert_duty_done_v1";
+
+    private static final int NOTIFICATION_ID_TRACKING = 52001;
+    public static final int NOTIFICATION_ID_ALERT = 52002;
+    public static final int NOTIFICATION_ID_ARRIVAL = 52003;
+    private static final int NOTIFICATION_ID_DUTY_DONE = 52004;
+
+    private static final double STATION_PROXIMITY_KM = 0.85;
+    private static final double STATION_ARRIVAL_KM = 0.50;
+    private static final double KM_PER_DEG = 111.32;
+    private static final long MAX_WAKELOCK_MS = 12L * 60L * 60L * 1000L;
+    public static final long TTS_DELAY_AFTER_APPROACH_CHIME_MS = 2700L;
+
+    // Progi hybrydowego wykrywania zakończenia obsługi
+    private static final double PLK_POLL_DISTANCE_KM = 15.0;
+    private static final long PLK_POLL_INTERVAL_MS = 90_000L;
+    private static final long HYBRID_DWELL_GRACE_MS = 75_000L;
+    private static final long OFFLINE_GPS_DWELL_MS = 300_000L; // 5 min postoju na stacji końcowej offline
+    private static final long PLK_ONLY_ARRIVAL_GRACE_MS = 360_000L; // 6 min po samym actualArrival z PLK (pod dachem dworca)
+    private static final String DELAY_DB_REST_BASE =
+        "https://firestore.googleapis.com/v1/projects/train-delay-ic/databases/(default)/documents/delays_live/";
+
+    private static volatile boolean running = false;
+    private static volatile String activeTrainKey = "";
+    private static volatile String activeTrainLabel = "";
+    private static volatile String activeFromStation = "";
+    private static volatile String activeToStation = "";
+    private static volatile boolean activeAlertsEnabled = true;
+    private static volatile boolean activeTtsEnabled = true;
+    private static volatile boolean activeCriticalMode = true;
+    private static volatile Location lastKnownFix = null;
+    private static volatile boolean lastKnownFixAccurate = false;
+
+    // Zapis ostatniego automatycznego zakończenia obsługi (gdy WebView było uśpione/zamknięte)
+    private static volatile String lastCompletedDutyKey = "";
+    private static volatile String lastCompletedDutyToStation = "";
+    private static volatile String lastCompletedDutyReason = "";
+    private static volatile long lastCompletedDutyAtMs = 0L;
+
+    public static boolean isRunning() { return running; }
+    public static String getActiveTrainKey() { return activeTrainKey; }
+    public static String getActiveTrainLabel() { return activeTrainLabel; }
+    public static String getActiveFromStation() { return activeFromStation; }
+    public static String getActiveToStation() { return activeToStation; }
+    public static boolean isActiveAlertsEnabled() { return activeAlertsEnabled; }
+    public static boolean isActiveTtsEnabled() { return activeTtsEnabled; }
+    public static boolean isActiveCriticalMode() { return activeCriticalMode; }
+    public static Location getLastLocation() { return lastKnownFix; }
+    public static boolean isLastLocationAccurate() { return lastKnownFixAccurate; }
+    public static String getLastCompletedDutyKey() { return lastCompletedDutyKey; }
+    public static String getLastCompletedDutyToStation() { return lastCompletedDutyToStation; }
+    public static String getLastCompletedDutyReason() { return lastCompletedDutyReason; }
+    public static long getLastCompletedDutyAtMs() { return lastCompletedDutyAtMs; }
+
+    public static void clearLastCompletedDuty() {
+        lastCompletedDutyKey = "";
+        lastCompletedDutyToStation = "";
+        lastCompletedDutyReason = "";
+        lastCompletedDutyAtMs = 0L;
+    }
+
+    public static Uri getAlertSoundUri(Context ctx) {
+        return Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + ctx.getPackageName() + "/" + R.raw.akb_ding_dong_3x);
+    }
+
+    public static Uri getArrivalSoundUri(Context ctx) {
+        return Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + ctx.getPackageName() + "/" + R.raw.akb_station_arrival);
+    }
+
+    public static void ensureChannels(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        // 1. Stały pasek śledzenia (najwyższy priorytet, ekran blokady, cichy przy aktualizacjach km)
+        NotificationChannel trackCh = new NotificationChannel(
+            CHANNEL_TRACKING_ID,
+            "Śledzenie trasy pociągu (ekran blokady)",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        trackCh.setDescription("Pokazuje na ekranie blokady ostatnią i następną stację oraz prędkość pociągu.");
+        trackCh.setSound(null, null);
+        trackCh.enableVibration(false);
+        trackCh.setShowBadge(false);
+        trackCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(trackCh);
+
+        AudioAttributes alarmAttrs = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+        AudioAttributes normalAttrs = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+
+        // 2A. Alarm zbliżania KRYTYCZNY (USAGE_ALARM + DND bypass + 3x ding-dong)
+        NotificationChannel appCrit = new NotificationChannel(
+            CHANNEL_APPROACH_CRITICAL_ID,
+            "Alarm zbliżania — KRYTYCZNY (Ding-Dong 3x)",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        appCrit.setDescription("Krytyczny 3-krotny gong zbliżania do stacji — przebija Nie przeszkadzać i wyciszenie.");
+        appCrit.enableVibration(true);
+        appCrit.setVibrationPattern(new long[] { 0, 350, 150, 350, 150, 350 });
+        appCrit.enableLights(true);
+        appCrit.setLightColor(Color.parseColor("#10b981"));
+        appCrit.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        try { appCrit.setBypassDnd(true); } catch (Exception ignored) {}
+        appCrit.setSound(getAlertSoundUri(ctx), alarmAttrs);
+        nm.createNotificationChannel(appCrit);
+
+        // 2B. Alarm zbliżania STANDARDOWY (szanuje wyciszenie telefonu)
+        NotificationChannel appNorm = new NotificationChannel(
+            CHANNEL_APPROACH_NORMAL_ID,
+            "Alarm zbliżania — Standardowy (Ding-Dong 3x)",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        appNorm.setDescription("3-krotny gong zbliżania do stacji zgodny z głośnością powiadomień.");
+        appNorm.enableVibration(true);
+        appNorm.setVibrationPattern(new long[] { 0, 350, 150, 350, 150, 350 });
+        appNorm.enableLights(true);
+        appNorm.setLightColor(Color.parseColor("#10b981"));
+        appNorm.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        appNorm.setSound(getAlertSoundUri(ctx), normalAttrs);
+        nm.createNotificationChannel(appNorm);
+
+        // 3A. Wjazd 500 m KRYTYCZNY (USAGE_ALARM + DND bypass + 2x gong opadający)
+        NotificationChannel arrCrit = new NotificationChannel(
+            CHANNEL_ARRIVAL_CRITICAL_ID,
+            "Wjazd na stację 500 m — KRYTYCZNY",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        arrCrit.setDescription("Krytyczny gong wjazdu w obręb 500 m od stacji — przebija Nie przeszkadzać i wyciszenie.");
+        arrCrit.enableVibration(true);
+        arrCrit.setVibrationPattern(new long[] { 0, 220, 120, 220 });
+        arrCrit.enableLights(true);
+        arrCrit.setLightColor(Color.parseColor("#38bdf8"));
+        arrCrit.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        try { arrCrit.setBypassDnd(true); } catch (Exception ignored) {}
+        arrCrit.setSound(getArrivalSoundUri(ctx), alarmAttrs);
+        nm.createNotificationChannel(arrCrit);
+
+        // 3B. Wjazd 500 m STANDARDOWY
+        NotificationChannel arrNorm = new NotificationChannel(
+            CHANNEL_ARRIVAL_NORMAL_ID,
+            "Wjazd na stację 500 m — Standardowy",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        arrNorm.setDescription("Gong wjazdu w obręb 500 m od stacji zgodny z głośnością powiadomień.");
+        arrNorm.enableVibration(true);
+        arrNorm.setVibrationPattern(new long[] { 0, 220, 120, 220 });
+        arrNorm.enableLights(true);
+        arrNorm.setLightColor(Color.parseColor("#38bdf8"));
+        arrNorm.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        arrNorm.setSound(getArrivalSoundUri(ctx), normalAttrs);
+        nm.createNotificationChannel(arrNorm);
+
+        // 4. Informacja o zakończeniu obsługi pociągu
+        NotificationChannel doneCh = new NotificationChannel(
+            CHANNEL_DUTY_DONE_ID,
+            "Zakończenie obsługi pociągu",
+            NotificationManager.IMPORTANCE_DEFAULT
+        );
+        doneCh.setDescription("Potwierdzenie automatycznego zakończenia obsługi i wyłączenia GPS.");
+        doneCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(doneCh);
+    }
+
+    public static PendingIntent createOpenAppPendingIntent(Context ctx) {
+        Intent openIntent = new Intent(ctx, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getActivity(ctx, 2001, openIntent, flags);
+    }
+
+    public static void postStationAlertNotification(Context ctx, String title, String body, int notifId, boolean criticalMode) {
+        if (ctx == null) return;
+        ensureChannels(ctx);
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        String chId = criticalMode ? CHANNEL_APPROACH_CRITICAL_ID : CHANNEL_APPROACH_NORMAL_ID;
+        Notification notif = new NotificationCompat.Builder(ctx, chId)
+            .setSmallIcon(R.drawable.ic_stat_akb)
+            .setColor(Color.parseColor("#10b981"))
+            .setContentTitle(title != null && !title.isEmpty() ? title : "Stacja Alert")
+            .setContentText(body != null ? body : "")
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setSound(getAlertSoundUri(ctx))
+            .setVibrate(new long[] { 0, 350, 150, 350, 150, 350 })
+            .setLights(Color.parseColor("#10b981"), 600, 400)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenAppPendingIntent(ctx))
+            .build();
+
+        nm.notify(notifId, notif);
+    }
+
+    public static void postStationArrivalNotification(
+        Context ctx,
+        String stationName,
+        double distanceKm,
+        String trainLbl,
+        boolean criticalMode,
+        boolean isDutyEndStation
+    ) {
+        if (ctx == null) return;
+        ensureChannels(ctx);
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        int meters = Math.max(0, (int) Math.round(distanceKm * 1000.0));
+        String title = isDutyEndStation
+            ? ("Stacja końcowa obsługi: " + stationName)
+            : ("Wjazd na stację: " + stationName);
+        String body = String.format(
+            Locale.forLanguageTag("pl"),
+            isDutyEndStation
+                ? "Wjazd w obręb stacji (~%d m) • %s. Obsługa zakończy się automatycznie po postoju."
+                : "Jesteś w obrębie stacji (~%d m) • %s",
+            meters,
+            trainLbl != null && !trainLbl.isEmpty() ? trainLbl : "Pociąg PKP IC"
+        );
+
+        String chId = criticalMode ? CHANNEL_ARRIVAL_CRITICAL_ID : CHANNEL_ARRIVAL_NORMAL_ID;
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, chId)
+            .setSmallIcon(R.drawable.ic_stat_akb)
+            .setColor(Color.parseColor("#38bdf8"))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setSound(getArrivalSoundUri(ctx))
+            .setVibrate(new long[] { 0, 220, 120, 220 })
+            .setLights(Color.parseColor("#38bdf8"), 500, 300)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenAppPendingIntent(ctx));
+
+        if (isDutyEndStation) {
+            Intent finishIntent = new Intent(ctx, StationTrackingService.class);
+            finishIntent.setAction(ACTION_FINISH_DUTY_FROM_NOTIF);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent piFinish = PendingIntent.getService(ctx, 2003, finishIntent, flags);
+            builder.addAction(0, "Zakończ obsługę teraz", piFinish);
+        }
+
+        nm.notify(NOTIFICATION_ID_ARRIVAL, builder.build());
+    }
+
+    private static class StopPoint {
+        final String name;
+        final double lat;
+        final double lng;
+
+        StopPoint(String name, double lat, double lng) {
+            this.name = name;
+            this.lat = lat;
+            this.lng = lng;
+        }
+    }
+
+    private LocationManager locationManager;
+    private PowerManager.WakeLock wakeLock;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService plkExecutor = Executors.newSingleThreadExecutor();
+    private boolean gpsRegistered = false;
+
+    private String trainLabel = "Pociąg PKP IC";
+    private String trainKey = "TRAIN";
+    private String trainNumber = "";
+    private String operatingDate = "";
+    private String fromStation = "";
+    private String toStation = "";
+    private boolean toStationIsTerminal = true;
+    private long toStationPlannedArrivalMs = 0L;
+    private boolean alertsEnabled = true;
+    private boolean ttsEnabled = true;
+    private boolean criticalMode = true;
+
+    private final List<StopPoint> stops = new ArrayList<>();
+    private final Set<String> alertedStations = new HashSet<>();
+    private final Set<String> arrivedStations = new HashSet<>();
+    private boolean initialFixProcessed = false;
+
+    // Stan hybrydowego zakończenia obsługi
+    private boolean arrivedAtDutyEnd = false;
+    private long arrivedAtDutyEndMs = 0L;
+    private long stationaryAtDutyEndSinceMs = 0L;
+    private long lastPlkCheckMs = 0L;
+    private boolean plkCheckInFlight = false;
+    private boolean plkEndActualArrival = false;
+    private long plkEndActualArrivalDetectedMs = 0L;
+    private boolean plkEndActualDeparture = false;
+    private boolean plkTrainCompleted = false;
+    private long plkTrainCompletedDetectedMs = 0L;
+
+    private double lastFixLat = Double.NaN;
+    private double lastFixLng = Double.NaN;
+    private long lastFixTimeMs = 0L;
+    private long lastGpsProviderFixMs = 0L;
+    private String lastNotifSignature = "";
+
+    private final Runnable hybridHeartbeatRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!running) return;
+            evaluateHybridDutyCompletion(Double.NaN, Float.NaN);
+            mainHandler.postDelayed(this, 30_000L);
+        }
+    };
+
+    private final LocationListener gpsListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location location) {
+            if (location == null) return;
+            lastGpsProviderFixMs = System.currentTimeMillis();
+            handleNativeLocation(location, true);
+        }
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onProviderDisabled(String provider) {}
+    };
+
+    private final LocationListener networkListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location location) {
+            if (location == null) return;
+            if (System.currentTimeMillis() - lastGpsProviderFixMs < 18000L) return;
+            handleNativeLocation(location, false);
+        }
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onProviderDisabled(String provider) {}
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        ensureChannels(this);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopTrackingAndSelf(false);
+            return START_NOT_STICKY;
+        }
+
+        String action = intent.getAction();
+        if (ACTION_STOP.equals(action) || ACTION_STOP_FROM_NOTIF.equals(action)) {
+            stopTrackingAndSelf(ACTION_STOP_FROM_NOTIF.equals(action));
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_FINISH_DUTY_FROM_NOTIF.equals(action)) {
+            completeDutyAndStop("manual_notification");
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_UPDATE_ALERTS.equals(action)) {
+            alertsEnabled = intent.getBooleanExtra(EXTRA_ALERTS_ENABLED, alertsEnabled);
+            activeAlertsEnabled = alertsEnabled;
+            if (!alertsEnabled) {
+                cancelStationAlertNotification();
+                cancelStationArrivalNotification();
+                StationTtsSpeaker.cancelPending();
+            } else if (ttsEnabled) {
+                StationTtsSpeaker.warmup(this);
+            }
+            return START_STICKY;
+        }
+
+        if (ACTION_UPDATE_TTS.equals(action)) {
+            ttsEnabled = intent.getBooleanExtra(EXTRA_TTS_ENABLED, ttsEnabled);
+            activeTtsEnabled = ttsEnabled;
+            if (!ttsEnabled) {
+                StationTtsSpeaker.cancelPending();
+            } else if (alertsEnabled) {
+                StationTtsSpeaker.warmup(this);
+            }
+            return START_STICKY;
+        }
+
+        if (ACTION_UPDATE_CRITICAL.equals(action)) {
+            criticalMode = intent.getBooleanExtra(EXTRA_CRITICAL_MODE, criticalMode);
+            activeCriticalMode = criticalMode;
+            return START_STICKY;
+        }
+
+        if (ACTION_MARK_ALERTED.equals(action)) {
+            String key = intent.getStringExtra(EXTRA_ALERT_KEY);
+            if (key != null && !key.isEmpty()) {
+                alertedStations.add(key);
+            }
+            return START_STICKY;
+        }
+
+        // ACTION_START
+        String nextLabel = intent.getStringExtra(EXTRA_TRAIN_LABEL);
+        String nextKey = intent.getStringExtra(EXTRA_TRAIN_KEY);
+        String nextNum = intent.getStringExtra(EXTRA_TRAIN_NUMBER);
+        String nextOpDate = intent.getStringExtra(EXTRA_OPERATING_DATE);
+        String nextFrom = intent.getStringExtra(EXTRA_FROM_STATION);
+        String nextTo = intent.getStringExtra(EXTRA_TO_STATION);
+        boolean nextToTerminal = intent.getBooleanExtra(EXTRA_TO_IS_TERMINAL, true);
+        long nextToPlannedArrMs = intent.getLongExtra(EXTRA_TO_PLANNED_ARR_MS, 0L);
+        String stopsJson = intent.getStringExtra(EXTRA_STOPS_JSON);
+        boolean nextAlerts = intent.getBooleanExtra(EXTRA_ALERTS_ENABLED, true);
+        boolean nextTts = intent.getBooleanExtra(EXTRA_TTS_ENABLED, activeTtsEnabled);
+        boolean nextCritical = intent.getBooleanExtra(EXTRA_CRITICAL_MODE, activeCriticalMode);
+
+        if (nextLabel != null && !nextLabel.trim().isEmpty()) {
+            trainLabel = nextLabel.trim();
+        }
+        String cleanNextKey = (nextKey != null && !nextKey.trim().isEmpty()) ? nextKey.trim() : "TRAIN";
+        String cleanNextTo = (nextTo != null) ? nextTo.trim() : "";
+        boolean sameDuty = running && cleanNextKey.equals(trainKey) && cleanNextTo.equalsIgnoreCase(toStation);
+
+        if (!sameDuty) {
+            trainKey = cleanNextKey;
+            alertedStations.clear();
+            arrivedStations.clear();
+            initialFixProcessed = false;
+            resetHybridCompletionState();
+            lastFixLat = Double.NaN;
+            lastFixLng = Double.NaN;
+            lastFixTimeMs = 0L;
+            clearLastCompletedDuty();
+        }
+
+        trainNumber = (nextNum != null) ? nextNum.trim() : "";
+        operatingDate = (nextOpDate != null) ? nextOpDate.trim() : "";
+        fromStation = (nextFrom != null) ? nextFrom.trim() : "";
+        toStation = cleanNextTo;
+        toStationIsTerminal = nextToTerminal;
+        toStationPlannedArrivalMs = nextToPlannedArrMs;
+        alertsEnabled = nextAlerts;
+        ttsEnabled = nextTts;
+        criticalMode = nextCritical;
+        parseStops(stopsJson);
+
+        running = true;
+        activeTrainKey = trainKey;
+        activeTrainLabel = trainLabel;
+        activeFromStation = fromStation;
+        activeToStation = toStation;
+        activeAlertsEnabled = alertsEnabled;
+        activeTtsEnabled = ttsEnabled;
+        activeCriticalMode = criticalMode;
+
+        if (alertsEnabled && ttsEnabled) {
+            StationTtsSpeaker.warmup(this);
+        }
+
+        if (!sameDuty || lastKnownFix == null) {
+            String def = buildDefaultStatusText();
+            startForegroundSafely(buildTrackingNotification(buildTrackingTitle(""), def, def));
+        }
+        acquireWakeLockSafely();
+        startLocationUpdates();
+
+        mainHandler.removeCallbacks(hybridHeartbeatRunnable);
+        mainHandler.postDelayed(hybridHeartbeatRunnable, 30_000L);
+
+        if (lastKnownFix != null && (System.currentTimeMillis() - lastKnownFix.getTime()) < 60000L) {
+            handleNativeLocation(lastKnownFix, lastKnownFixAccurate);
+        }
+
+        return START_STICKY;
+    }
+
+    private void resetHybridCompletionState() {
+        arrivedAtDutyEnd = false;
+        arrivedAtDutyEndMs = 0L;
+        stationaryAtDutyEndSinceMs = 0L;
+        lastPlkCheckMs = 0L;
+        plkCheckInFlight = false;
+        plkEndActualArrival = false;
+        plkEndActualArrivalDetectedMs = 0L;
+        plkEndActualDeparture = false;
+        plkTrainCompleted = false;
+        plkTrainCompletedDetectedMs = 0L;
+    }
+
+    private void startForegroundSafely(Notification notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID_TRACKING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+        } else {
+            startForeground(NOTIFICATION_ID_TRACKING, notification);
+        }
+    }
+
+    private void acquireWakeLockSafely() {
+        try {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StacjaAlert:TrainTrackingWakeLock");
+                    wakeLock.setReferenceCounted(false);
+                }
+            }
+            if (wakeLock != null && !wakeLock.isHeld()) {
+                wakeLock.acquire(MAX_WAKELOCK_MS);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void releaseWakeLockSafely() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void startLocationUpdates() {
+        if (locationManager == null || gpsRegistered) return;
+        boolean hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (!hasFine && !hasCoarse) {
+            stopTrackingAndSelf(true);
+            return;
+        }
+
+        try {
+            if (hasFine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 4000L, 15.0f, gpsListener, Looper.getMainLooper());
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 10000L, 50.0f, networkListener, Looper.getMainLooper());
+            }
+        } catch (Exception ignored) {}
+
+        gpsRegistered = true;
+
+        try {
+            Location last = hasFine ? locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) : null;
+            if (last == null) last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+            if (last != null && (System.currentTimeMillis() - last.getTime()) < 45000L) {
+                handleNativeLocation(last, LocationManager.GPS_PROVIDER.equals(last.getProvider()));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void stopLocationUpdates() {
+        if (locationManager != null && gpsRegistered) {
+            try { locationManager.removeUpdates(gpsListener); } catch (Exception ignored) {}
+            try { locationManager.removeUpdates(networkListener); } catch (Exception ignored) {}
+        }
+        gpsRegistered = false;
+    }
+
+    private void completeDutyAndStop(String reason) {
+        if (!running) return;
+        String doneKey = trainKey;
+        String doneTo = toStation;
+        String doneLabel = trainLabel;
+
+        lastCompletedDutyKey = doneKey;
+        lastCompletedDutyToStation = doneTo;
+        lastCompletedDutyReason = reason;
+        lastCompletedDutyAtMs = System.currentTimeMillis();
+
+        postDutyCompletedNotification(doneLabel, doneTo, reason);
+        StationTrackingPlugin.emitDutyCompletedFromService(doneKey, doneTo, reason);
+        stopTrackingAndSelf(false);
+    }
+
+    private void postDutyCompletedNotification(String lbl, String endSt, String reason) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        String reasonText;
+        if ("hybrid_gps_plk".equals(reason)) {
+            reasonText = "Potwierdzono przez GPS i wykonanie PLK.";
+        } else if ("plk_departed_end".equals(reason) || "plk_completed".equals(reason) || "plk_arrived_grace".equals(reason)) {
+            reasonText = "Potwierdzono na podstawie wykonania PLK.";
+        } else if ("gps_offline_dwell".equals(reason)) {
+            reasonText = "Potwierdzono na podstawie postoju GPS na stacji końcowej.";
+        } else {
+            reasonText = "Zakończono ręcznie z powiadomienia.";
+        }
+        String title = "Zakończono obsługę: " + lbl;
+        String body = "Stacja końcowa: " + (endSt != null && !endSt.isEmpty() ? endSt : "docelowa") + " • " + reasonText;
+
+        Notification notif = new NotificationCompat.Builder(this, CHANNEL_DUTY_DONE_ID)
+            .setSmallIcon(R.drawable.ic_stat_akb)
+            .setColor(Color.parseColor("#10b981"))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(createOpenAppPendingIntent(this))
+            .build();
+        nm.notify(NOTIFICATION_ID_DUTY_DONE, notif);
+    }
+
+    private void stopTrackingAndSelf(boolean notifyJsStopped) {
+        running = false;
+        activeTrainKey = "";
+        activeTrainLabel = "";
+        activeFromStation = "";
+        activeToStation = "";
+        lastNotifSignature = "";
+        initialFixProcessed = false;
+        mainHandler.removeCallbacks(hybridHeartbeatRunnable);
+        stopLocationUpdates();
+        releaseWakeLockSafely();
+        StationTtsSpeaker.cancelPending();
+        cancelStationAlertNotification();
+        cancelStationArrivalNotification();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
+        if (notifyJsStopped) {
+            StationTrackingPlugin.emitTrackingStoppedFromService();
+        }
+        stopSelf();
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        activeTrainKey = "";
+        activeTrainLabel = "";
+        activeFromStation = "";
+        activeToStation = "";
+        initialFixProcessed = false;
+        mainHandler.removeCallbacks(hybridHeartbeatRunnable);
+        stopLocationUpdates();
+        releaseWakeLockSafely();
+        StationTtsSpeaker.cancelPending();
+        plkExecutor.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    private void parseStops(String stopsJson) {
+        stops.clear();
+        if (stopsJson == null || stopsJson.isEmpty()) return;
+        try {
+            JSONArray arr = new JSONArray(stopsJson);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String name = obj.optString("name", "").trim();
+                double lat = obj.optDouble("lat", Double.NaN);
+                double lng = obj.optDouble("lng", Double.NaN);
+                if (!name.isEmpty() && !Double.isNaN(lat) && !Double.isNaN(lng)) {
+                    stops.add(new StopPoint(name, lat, lng));
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private boolean isDutyEndStop(StopPoint sp) {
+        if (sp == null) return false;
+        if (toStation != null && !toStation.isEmpty()) {
+            return normalizeStationName(sp.name).equals(normalizeStationName(toStation));
+        }
+        return !stops.isEmpty() && sp == stops.get(stops.size() - 1);
+    }
+
+    private void handleNativeLocation(Location loc, boolean isAccurate) {
+        if (!running) return;
+        lastKnownFix = loc;
+        lastKnownFixAccurate = isAccurate;
+
+        double userLat = loc.getLatitude();
+        double userLng = loc.getLongitude();
+
+        StationTrackingPlugin.emitLocationFromService(loc, isAccurate);
+
+        float speedKmh = Float.NaN;
+        String speedSuffix = "";
+        if (loc.hasSpeed() && loc.getSpeed() >= 0.0f) {
+            speedKmh = loc.getSpeed() * 3.6f;
+            if (speedKmh >= 2.0f && speedKmh <= 320.0f) {
+                speedSuffix = " • " + Math.round(speedKmh) + " km/h";
+            }
+        }
+        String title = buildTrackingTitle(speedSuffix);
+
+        if (stops.isEmpty()) {
+            String msg = "Aktywny GPS w tle" + (alertsEnabled ? " • Alarm WŁ." : "");
+            updateTrackingNotification(title, msg, msg);
+            saveLastFix(userLat, userLng);
+            return;
+        }
+
+        int closestIdx = -1;
+        double minDist = Double.POSITIVE_INFINITY;
+        double[] dists = new double[stops.size()];
+
+        for (int i = 0; i < stops.size(); i++) {
+            StopPoint sp = stops.get(i);
+            double d = distanceKm(userLat, userLng, sp.lat, sp.lng);
+            dists[i] = d;
+            if (d < minDist) {
+                minDist = d;
+                closestIdx = i;
+            }
+        }
+
+        if (closestIdx < 0) {
+            saveLastFix(userLat, userLng);
+            return;
+        }
+
+        double distToDutyEnd = dists[stops.size() - 1];
+
+        // Ochrona stacji początkowej: nie graj gongu przyjazdowego na stacji, z której dopiero ruszamy
+        boolean wasInitialFix = !initialFixProcessed;
+        initialFixProcessed = true;
+        if (wasInitialFix && minDist <= STATION_ARRIVAL_KM) {
+            String initArrivalKey = trainKey + "_" + stops.get(closestIdx).name.toUpperCase(Locale.ROOT).trim();
+            arrivedStations.add(initArrivalKey);
+        }
+
+        Locale plLocale = Locale.forLanguageTag("pl");
+
+        // 3. Postój / wjazd w obrębie stacji (<= 0.85 km)
+        if (minDist <= STATION_PROXIMITY_KM || stops.size() < 2) {
+            StopPoint st = stops.get(closestIdx);
+            boolean atDutyEnd = isDutyEndStop(st);
+            cancelStationAlertNotification();
+
+            if (minDist <= STATION_ARRIVAL_KM) {
+                if (atDutyEnd && !arrivedAtDutyEnd && (!wasInitialFix || stops.size() == 1)) {
+                    arrivedAtDutyEnd = true;
+                    arrivedAtDutyEndMs = System.currentTimeMillis();
+                }
+
+                if (alertsEnabled) {
+                    String arrivalKey = trainKey + "_" + st.name.toUpperCase(Locale.ROOT).trim();
+                    if (!arrivedStations.contains(arrivalKey)) {
+                        arrivedStations.add(arrivalKey);
+                        StationTtsSpeaker.cancelPending();
+                        postStationArrivalNotification(this, st.name, minDist, trainLabel, criticalMode, atDutyEnd);
+                        StationTrackingPlugin.emitStationArrivalFromService(st.name, minDist, arrivalKey);
+                    }
+                }
+            }
+
+            String shortText;
+            String bigText;
+            if (closestIdx + 1 < stops.size()) {
+                StopPoint nextStop = stops.get(closestIdx + 1);
+                double nextDist = dists[closestIdx + 1];
+                shortText = String.format(
+                    plLocale,
+                    "Na stacji: %s (%.1f km) • Następna: %s (%.1f km)",
+                    st.name, minDist, nextStop.name, nextDist
+                );
+                bigText = String.format(
+                    plLocale,
+                    "Na stacji: %s (%.1f km)\nNastępna stacja: %s (%.1f km)",
+                    st.name, minDist, nextStop.name, nextDist
+                );
+            } else {
+                shortText = String.format(plLocale, "Stacja końcowa obsługi: %s (%.1f km)", st.name, minDist);
+                bigText = shortText;
+            }
+            updateTrackingNotification(title, shortText, bigText);
+            evaluateHybridDutyCompletion(distToDutyEnd, speedKmh);
+            saveLastFix(userLat, userLng);
+            return;
+        }
+
+        // Wyjechaliśmy poza strefę stacji (> 0.85 km)
+        cancelStationArrivalNotification();
+
+        // 4. Projekcja geometryczna na szlaku
+        double cosLat = Math.cos(Math.toRadians(userLat));
+        double moveUx = Double.NaN;
+        double moveUy = Double.NaN;
+
+        if (loc.hasBearing() && (!loc.hasSpeed() || loc.getSpeed() > 1.2f)) {
+            double rad = Math.toRadians(loc.getBearing());
+            moveUx = Math.sin(rad);
+            moveUy = Math.cos(rad);
+        } else if (!Double.isNaN(lastFixLat) && (System.currentTimeMillis() - lastFixTimeMs) < 10L * 60L * 1000L) {
+            double dxKm = (userLng - lastFixLng) * KM_PER_DEG * cosLat;
+            double dyKm = (userLat - lastFixLat) * KM_PER_DEG;
+            double movedKm = Math.sqrt(dxKm * dxKm + dyKm * dyKm);
+            if (movedKm >= 0.15) {
+                moveUx = dxKm / movedKm;
+                moveUy = dyKm / movedKm;
+            }
+        }
+
+        int bestSegIdx = 0;
+        double bestScore = Double.POSITIVE_INFINITY;
+
+        for (int k = 0; k < stops.size() - 1; k++) {
+            StopPoint a = stops.get(k);
+            StopPoint b = stops.get(k + 1);
+
+            double ax = (a.lng - userLng) * KM_PER_DEG * cosLat;
+            double ay = (a.lat - userLat) * KM_PER_DEG;
+            double bx = (b.lng - userLng) * KM_PER_DEG * cosLat;
+            double by = (b.lat - userLat) * KM_PER_DEG;
+
+            double vx = bx - ax;
+            double vy = by - ay;
+            double l2 = vx * vx + vy * vy;
+            double l = Math.sqrt(l2);
+
+            double t = l2 > 0.0001 ? (((-ax) * vx + (-ay) * vy) / l2) : 0.0;
+            double tc = Math.max(0.0, Math.min(1.0, t));
+            double qx = ax + tc * vx;
+            double qy = ay + tc * vy;
+            double dPerp = Math.sqrt(qx * qx + qy * qy);
+
+            double dAB = distanceKm(a.lat, a.lng, b.lat, b.lng);
+            double dEllipse = Math.max(0.0, dists[k] + dists[k + 1] - dAB);
+            double dLongOut = t < 0.0 ? (-t * l) : (t > 1.0 ? ((t - 1.0) * l) : 0.0);
+
+            double headingPenalty = 0.0;
+            if (!Double.isNaN(moveUx) && !Double.isNaN(moveUy)) {
+                double distB = Math.sqrt(bx * bx + by * by);
+                double distA = Math.sqrt(ax * ax + ay * ay);
+                if (distB > 0.1) {
+                    double cosToB = (moveUx * bx + moveUy * by) / distB;
+                    double cosFromA = distA > 0.1 ? ((moveUx * (-ax) + moveUy * (-ay)) / distA) : 0.0;
+                    if (dists[k + 1] < 3.5 && cosToB > 0.3) headingPenalty -= 1.5 * cosToB;
+                    if (dists[k] < 3.5 && cosFromA < -0.3) headingPenalty += 2.0 * (-cosFromA);
+                }
+            } else if (dists[k] < 1.8 && k == closestIdx) {
+                headingPenalty += 0.9;
+            }
+
+            double score = dPerp + 0.75 * dEllipse + 1.25 * dLongOut + headingPenalty;
+            if (score < bestScore) {
+                bestScore = score;
+                bestSegIdx = k;
+            }
+        }
+
+        StopPoint segStart = stops.get(bestSegIdx);
+        StopPoint segEnd = stops.get(bestSegIdx + 1);
+        double segStartDist = dists[bestSegIdx];
+        double segEndDist = dists[bestSegIdx + 1];
+        boolean nextIsEnd = isDutyEndStop(segEnd);
+
+        // 5. Aktualizacja powiadomienia na pasku i ekranie blokady
+        String nextPrefix = nextIsEnd ? "Koniec obsługi: " : "Następna stacja: ";
+        String shortText = String.format(
+            plLocale,
+            "Odjechałeś: %s (%.1f km) • %s%s (%.1f km)",
+            segStart.name, segStartDist, nextIsEnd ? "Koniec: " : "Następna: ", segEnd.name, segEndDist
+        );
+        String bigText = String.format(
+            plLocale,
+            "Odjechałeś ze stacji: %s (%.1f km)\n%s%s (%.1f km)",
+            segStart.name, segStartDist, nextPrefix, segEnd.name, segEndDist
+        );
+        updateTrackingNotification(title, shortText, bigText);
+
+        // 6. Alarm zbliżania: 3x ding-dong + lektor TTS (tylko na zbliżaniu!)
+        double distBetween = distanceKm(segStart.lat, segStart.lng, segEnd.lat, segEnd.lng);
+        double approachThresholdKm = Math.min(5.0, distBetween * 0.5);
+
+        if (alertsEnabled && segEndDist <= approachThresholdKm && segEndDist > STATION_PROXIMITY_KM) {
+            String alertKey = trainKey + "_" + segEnd.name.toUpperCase(Locale.ROOT).trim();
+            if (!alertedStations.contains(alertKey)) {
+                alertedStations.add(alertKey);
+                String alertTitle = nextIsEnd
+                    ? ("Zbliżasz się do stacji końcowej: " + segEnd.name)
+                    : ("Zbliżasz się do stacji: " + segEnd.name);
+                String alertBody = String.format(
+                    plLocale,
+                    "Odległość: ~%.1f km (%s). Wygłoś komunikat pożegnalny.",
+                    segEndDist,
+                    trainLabel
+                );
+                postStationAlertNotification(this, alertTitle, alertBody, NOTIFICATION_ID_ALERT, criticalMode);
+                if (ttsEnabled) {
+                    StationTtsSpeaker.speakApproachAfterChime(this, segEnd.name, TTS_DELAY_AFTER_APPROACH_CHIME_MS, criticalMode);
+                }
+                StationTrackingPlugin.emitStationAlertFromService(segEnd.name, segEndDist, alertKey);
+            }
+        } else if (segEndDist <= STATION_PROXIMITY_KM) {
+            cancelStationAlertNotification();
+        }
+
+        evaluateHybridDutyCompletion(distToDutyEnd, speedKmh);
+        saveLastFix(userLat, userLng);
+    }
+
+    /**
+     * Hybrydowa maszyna stanów zakończenia obsługi pociągu (GPS + odhaczenia w wykonaniu PLK).
+     */
+    private void evaluateHybridDutyCompletion(double distToDutyEndKm, float speedKmh) {
+        if (!running || toStation == null || toStation.isEmpty()) return;
+        long now = System.currentTimeMillis();
+
+        // Śledź postój / oddalenie po wjeździe na stację końcową obsługi
+        if (arrivedAtDutyEnd) {
+            boolean isSlowOrUnknown = Float.isNaN(speedKmh) || speedKmh < 5.0f;
+            boolean leftEndStationAfterArrival = !Double.isNaN(distToDutyEndKm) && distToDutyEndKm > 1.2;
+            if (isSlowOrUnknown || leftEndStationAfterArrival) {
+                if (stationaryAtDutyEndSinceMs == 0L) {
+                    stationaryAtDutyEndSinceMs = now;
+                }
+            } else {
+                stationaryAtDutyEndSinceMs = 0L;
+            }
+        }
+
+        // 1. Hybryda GPS + PLK (najpewniejszy sygnał): wjazd <= 500 m + actualArrival w PLK + 75s bufor na wyhamowanie
+        if (arrivedAtDutyEnd && plkEndActualArrival && (now - arrivedAtDutyEndMs) >= HYBRID_DWELL_GRACE_MS) {
+            completeDutyAndStop("hybrid_gps_plk");
+            return;
+        }
+
+        // 2. Tylko PLK (dworzec podziemny / brak GPS):
+        if (!toStationIsTerminal && plkEndActualDeparture) {
+            completeDutyAndStop("plk_departed_end");
+            return;
+        }
+        if (toStationIsTerminal && plkTrainCompleted && plkTrainCompletedDetectedMs > 0L && (now - plkTrainCompletedDetectedMs) >= 90_000L) {
+            completeDutyAndStop("plk_completed");
+            return;
+        }
+        if (plkEndActualArrival && plkEndActualArrivalDetectedMs > 0L && (now - plkEndActualArrivalDetectedMs) >= PLK_ONLY_ARRIVAL_GRACE_MS) {
+            completeDutyAndStop("plk_arrived_grace");
+            return;
+        }
+
+        // 3. Tylko GPS offline (brak sieci / awaria PLK): 5 min postoju na stacji końcowej po wjeździe <= 500 m
+        if (arrivedAtDutyEnd && stationaryAtDutyEndSinceMs > 0L && (now - stationaryAtDutyEndSinceMs) >= OFFLINE_GPS_DWELL_MS) {
+            completeDutyAndStop("gps_offline_dwell");
+            return;
+        }
+
+        // Odpytuj lekki dokument PLK tylko w strefie końcowej (< 15 km od stacji DO lub blisko planowego przyjazdu)
+        boolean inEndZoneByGps = arrivedAtDutyEnd || (!Double.isNaN(distToDutyEndKm) && distToDutyEndKm <= PLK_POLL_DISTANCE_KM);
+        boolean inEndZoneByTime = toStationPlannedArrivalMs > 0L && now >= (toStationPlannedArrivalMs - 10L * 60L * 1000L);
+        if ((inEndZoneByGps || inEndZoneByTime) && !plkCheckInFlight && (now - lastPlkCheckMs) >= PLK_POLL_INTERVAL_MS) {
+            triggerBackgroundPlkExecutionCheck();
+        }
+    }
+
+    private void triggerBackgroundPlkExecutionCheck() {
+        if (trainNumber == null || trainNumber.isEmpty() || operatingDate == null || operatingDate.isEmpty()) return;
+        int bucket = computeDelayBucket(trainNumber);
+        if (bucket <= 0) return;
+
+        plkCheckInFlight = true;
+        lastPlkCheckMs = System.currentTimeMillis();
+        final String docId = operatingDate + "_" + bucket;
+        final String targetTrainDigits = trainNumber.replaceAll("\\D+", "");
+        final String targetEndNorm = normalizeStationName(toStation);
+
+        plkExecutor.execute(() -> {
+            boolean foundArr = false;
+            boolean foundDep = false;
+            boolean foundCompleted = false;
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(DELAY_DB_REST_BASE + docId);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                if (conn.getResponseCode() == 200) {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                    }
+                    JSONObject root = new JSONObject(sb.toString());
+                    JSONObject fields = root.optJSONObject("fields");
+                    JSONObject trainsField = fields != null ? fields.optJSONObject("trains") : null;
+                    JSONObject trainsMap = trainsField != null ? trainsField.optJSONObject("mapValue") : null;
+                    JSONObject trainEntries = trainsMap != null ? trainsMap.optJSONObject("fields") : null;
+
+                    if (trainEntries != null) {
+                        Iterator<String> keys = trainEntries.keys();
+                        while (keys.hasNext()) {
+                            String k = keys.next();
+                            JSONObject entry = trainEntries.optJSONObject(k);
+                            JSONObject mv = entry != null ? entry.optJSONObject("mapValue") : null;
+                            JSONObject tf = mv != null ? mv.optJSONObject("fields") : null;
+                            if (tf == null) continue;
+
+                            String nr = readFirestoreString(tf, "nr").replaceAll("\\D+", "");
+                            String anr = readFirestoreString(tf, "anr").replaceAll("\\D+", "");
+                            if (!targetTrainDigits.equals(nr) && !targetTrainDigits.equals(anr)) continue;
+
+                            String sc = readFirestoreString(tf, "sc").toLowerCase(Locale.ROOT);
+                            if ("completed".equals(sc) || "terminated".equals(sc) || "finished".equals(sc) || "c".equals(sc)) {
+                                foundCompleted = true;
+                            }
+
+                            JSONObject stField = tf.optJSONObject("st");
+                            JSONObject av = stField != null ? stField.optJSONObject("arrayValue") : null;
+                            JSONArray vals = av != null ? av.optJSONArray("values") : null;
+                            if (vals != null) {
+                                for (int i = 0; i < vals.length(); i++) {
+                                    JSONObject item = vals.optJSONObject(i);
+                                    JSONObject smv = item != null ? item.optJSONObject("mapValue") : null;
+                                    JSONObject sf = smv != null ? smv.optJSONObject("fields") : null;
+                                    if (sf == null) continue;
+                                    String stName = normalizeStationName(readFirestoreString(sf, "n"));
+                                    if (stName.equals(targetEndNorm)) {
+                                        String aa = readFirestoreString(sf, "aa");
+                                        String ad = readFirestoreString(sf, "ad");
+                                        if (!aa.isEmpty()) foundArr = true;
+                                        if (!ad.isEmpty()) foundDep = true;
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+
+            final boolean fArr = foundArr;
+            final boolean fDep = foundDep;
+            final boolean fComp = foundCompleted;
+            mainHandler.post(() -> {
+                plkCheckInFlight = false;
+                if (!running) return;
+                long nowTs = System.currentTimeMillis();
+                if (fArr && !plkEndActualArrival) {
+                    plkEndActualArrival = true;
+                    plkEndActualArrivalDetectedMs = nowTs;
+                }
+                if (fDep) {
+                    plkEndActualDeparture = true;
+                }
+                if (fComp && !plkTrainCompleted) {
+                    plkTrainCompleted = true;
+                    plkTrainCompletedDetectedMs = nowTs;
+                }
+                evaluateHybridDutyCompletion(Double.NaN, Float.NaN);
+            });
+        });
+    }
+
+    private static String readFirestoreString(JSONObject fields, String key) {
+        if (fields == null) return "";
+        JSONObject f = fields.optJSONObject(key);
+        if (f == null) return "";
+        if (f.has("stringValue")) return f.optString("stringValue", "").trim();
+        if (f.has("integerValue")) return f.optString("integerValue", "").trim();
+        return "";
+    }
+
+    private static int computeDelayBucket(String trainNumRaw) {
+        if (trainNumRaw == null) return -1;
+        String digits = trainNumRaw.replaceAll("\\D+", "");
+        if (digits.isEmpty()) return -1;
+        try {
+            int nr = Integer.parseInt(digits);
+            return (Math.floorDiv(nr, 2) % 10) + 1;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private static String normalizeStationName(String raw) {
+        if (raw == null) return "";
+        return raw.trim().toUpperCase(Locale.forLanguageTag("pl"))
+            .replace("GŁÓWNY", "GŁ.")
+            .replace("GŁÓWNA", "GŁ.")
+            .replace("GŁÓWNE", "GŁ.")
+            .replaceAll("\\s+", " ");
+    }
+
+    private void saveLastFix(double lat, double lng) {
+        if (Double.isNaN(lastFixLat) || distanceKm(lastFixLat, lastFixLng, lat, lng) >= 0.08) {
+            lastFixLat = lat;
+            lastFixLng = lng;
+            lastFixTimeMs = System.currentTimeMillis();
+        }
+    }
+
+    private String buildTrackingTitle(String speedSuffix) {
+        return "Stacja Alert • " + trainLabel + (speedSuffix != null ? speedSuffix : "");
+    }
+
+    private String buildDefaultStatusText() {
+        String seg = (!fromStation.isEmpty() && !toStation.isEmpty())
+            ? ("Obsługa: " + fromStation + " → " + toStation)
+            : "Śledzenie GPS aktywne w tle";
+        return seg + (alertsEnabled ? " • Alarm WŁ." : "");
+    }
+
+    private PendingIntent createStopTrackingPendingIntent() {
+        Intent stopIntent = new Intent(this, StationTrackingService.class);
+        stopIntent.setAction(ACTION_STOP_FROM_NOTIF);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getService(this, 2002, stopIntent, flags);
+    }
+
+    private Notification buildTrackingNotification(String title, String shortText, String bigText) {
+        lastNotifSignature = title + "|" + bigText;
+        return new NotificationCompat.Builder(this, CHANNEL_TRACKING_ID)
+            .setSmallIcon(R.drawable.ic_stat_akb)
+            .setColor(Color.parseColor("#38bdf8"))
+            .setContentTitle(title)
+            .setContentText(shortText)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(createOpenAppPendingIntent(this))
+            .addAction(0, "Zatrzymaj", createStopTrackingPendingIntent())
+            .build();
+    }
+
+    private void updateTrackingNotification(String title, String shortText, String bigText) {
+        if (bigText == null) return;
+        String sig = title + "|" + bigText;
+        if (sig.equals(lastNotifSignature)) return;
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(NOTIFICATION_ID_TRACKING, buildTrackingNotification(title, shortText, bigText));
+        }
+    }
+
+    private void cancelStationAlertNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel(NOTIFICATION_ID_ALERT);
+    }
+
+    private void cancelStationArrivalNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel(NOTIFICATION_ID_ARRIVAL);
+    }
+
+    private static double distanceKm(double lat1, double lon1, double lat2, double lon2) {
+        double r = 6371.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0)
+            + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+            * Math.sin(dLon / 2.0) * Math.sin(dLon / 2.0);
+        double c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+        return r * c;
+    }
+}

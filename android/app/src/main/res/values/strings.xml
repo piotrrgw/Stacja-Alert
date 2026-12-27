@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Asystent Kas Biletowych</string>
-    <string name="title_activity_main">Asystent Kas Biletowych</string>
-    <string name="package_name">pl.akb.asystent</string>
-    <string name="custom_url_scheme">pl.akb.asystent</string>
+    <string name="app_name">Stacja Alert</string>
+    <string name="title_activity_main">Stacja Alert</string>
+    <string name="package_name">pl.stacjaalert.app</string>
+    <string name="custom_url_scheme">pl.stacjaalert.app</string>
 </resources>
