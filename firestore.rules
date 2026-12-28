@@ -133,12 +133,6 @@ service cloud.firestore {
         && request.resource.data[field].size() <= maxLen;
     }
 
-    function validMapStr(m, field, minLen, maxLen) {
-      return m[field] is string
-        && m[field].size() >= minLen
-        && m[field].size() <= maxLen;
-    }
-
     // =========================================================================
     // --- WALIDATORY: ADMINS/{UID} ---
     // =========================================================================
@@ -229,15 +223,15 @@ service cloud.firestore {
     // =========================================================================
 
     function isValidAnnouncementObj(item) {
-      return item is map
-        && item.keys().hasOnly(['id', 'title', 'message', 'type', 'active', 'createdAt'])
-        && item.keys().hasAll(['id', 'title', 'message', 'type', 'active', 'createdAt'])
-        && validMapStr(item, 'id', 1, 64)
-        && validMapStr(item, 'title', 1, 120)
-        && validMapStr(item, 'message', 1, 1000)
-        && item.type is string && item.type in ['info', 'warning', 'danger']
-        && item.active is bool
-        && item.createdAt is int && item.createdAt > 0;
+      let m = item;
+      return m is map
+        && m.keys().size() == 6
+        && m.id is string && m.id.size() >= 1 && m.id.size() <= 64
+        && m.title is string && m.title.size() >= 1 && m.title.size() <= 120
+        && m.message is string && m.message.size() >= 1 && m.message.size() <= 1000
+        && m.type is string && m.type in ['info', 'warning', 'danger']
+        && m.active is bool
+        && m.createdAt is int && m.createdAt > 0;
     }
 
     function isValidAnnouncementAt(list, idx) {
@@ -290,59 +284,51 @@ service cloud.firestore {
     // =========================================================================
 
     function isValidHistoryItem(item) {
-      return item is map
-        && item.keys().hasOnly(['id', 'time', 'trigger', 'version', 'build', 'network', 'stationsSync', 'trainsSync'])
-        && item.keys().hasAll(['id', 'time', 'trigger', 'version', 'build', 'network', 'stationsSync', 'trainsSync'])
-        && validMapStr(item, 'id', 1, 64)
-        && validMapStr(item, 'time', 1, 64)
-        && validMapStr(item, 'trigger', 1, 64)
-        && validMapStr(item, 'version', 1, 32)
-        && item.build is int && item.build >= 1 && item.build <= 100000
-        && validMapStr(item, 'network', 1, 64)
-        && validMapStr(item, 'stationsSync', 1, 64)
-        && validMapStr(item, 'trainsSync', 1, 64);
+      let m = item;
+      return m is map
+        && m.keys().size() == 8
+        && m.id is string && m.id.size() >= 1 && m.id.size() <= 64
+        && m.time is string && m.time.size() >= 1 && m.time.size() <= 64
+        && m.trigger is string && m.trigger.size() >= 1 && m.trigger.size() <= 64
+        && m.version is string && m.version.size() >= 1 && m.version.size() <= 32
+        && m.build is int && m.build >= 1 && m.build <= 100000
+        && m.network is string && m.network.size() >= 1 && m.network.size() <= 64
+        && m.stationsSync is string && m.stationsSync.size() >= 1 && m.stationsSync.size() <= 64
+        && m.trainsSync is string && m.trainsSync.size() >= 1 && m.trainsSync.size() <= 64;
     }
 
     function isValidTelemetryHistory(list) {
-      return list is list
-        && list.size() <= 25
-        && (list.size() == 0 || isValidHistoryItem(list[0]))
-        && (list.size() <= 1 || isValidHistoryItem(list[list.size() - 1]))
-        && (list.size() <= 2 || isValidHistoryItem(list[list.size() - 2]));
+      let h = list;
+      return h is list
+        && h.size() <= 25
+        && (h.size() == 0 || isValidHistoryItem(h[0]))
+        && (h.size() <= 1 || isValidHistoryItem(h[h.size() - 1]));
     }
 
     function isValidTelemetryClient(clientId) {
-      let allowed = [
-        'clientId', 'appName', 'appVersion', 'appBuild', 'nativeVersionCode',
-        'platform', 'userSection', 'userAgent', 'screenSize', 'networkType',
-        'theme', 'lastSyncStations', 'lastSyncTrains', 'lastUpdateTrigger',
-        'lastSeen', 'lastSeenAt', 'history'
-      ];
-      return hasOnlyAllowedFields(allowed)
-        && hasRequiredFields(allowed)
+      // Używamy zmiennej lokalnej `let d`, aby uniknąć wielokrotnego rozwijania AST w regułach Firestore
+      // (limit 1000 wyrażeń na ewaluację). Dokładnie 17 pól + walidacja każdego z nich.
+      let d = request.resource.data;
+      return d.keys().size() == 17
         && clientId is string
         && clientId.matches('^sa_[a-zA-Z0-9_-]{8,56}$')
-        && request.resource.data.clientId == clientId
-        && request.resource.data.appName == 'Stacja Alert'
-        && validStr('appVersion', 1, 32)
-        && request.resource.data.appBuild is int
-        && request.resource.data.appBuild >= 1
-        && request.resource.data.appBuild <= 100000
-        && request.resource.data.nativeVersionCode is int
-        && request.resource.data.nativeVersionCode >= 1
-        && request.resource.data.nativeVersionCode <= 100000
-        && request.resource.data.platform in ['android', 'web']
-        && validStr('userSection', 1, 80)
-        && validStr('userAgent', 1, 350)
-        && validStr('screenSize', 1, 32)
-        && validStr('networkType', 1, 64)
-        && request.resource.data.theme in ['dark', 'light']
-        && validStr('lastSyncStations', 1, 64)
-        && validStr('lastSyncTrains', 1, 64)
-        && validStr('lastUpdateTrigger', 1, 64)
-        && validStr('lastSeen', 1, 64)
-        && request.resource.data.lastSeenAt == request.time
-        && isValidTelemetryHistory(request.resource.data.history);
+        && d.clientId == clientId
+        && d.appName == 'Stacja Alert'
+        && d.appVersion is string && d.appVersion.size() >= 1 && d.appVersion.size() <= 32
+        && d.appBuild is int && d.appBuild >= 1 && d.appBuild <= 100000
+        && d.nativeVersionCode is int && d.nativeVersionCode >= 1 && d.nativeVersionCode <= 100000
+        && d.platform in ['android', 'web']
+        && d.userSection is string && d.userSection.size() >= 1 && d.userSection.size() <= 80
+        && d.userAgent is string && d.userAgent.size() >= 1 && d.userAgent.size() <= 350
+        && d.screenSize is string && d.screenSize.size() >= 1 && d.screenSize.size() <= 32
+        && d.networkType is string && d.networkType.size() >= 1 && d.networkType.size() <= 64
+        && d.theme in ['dark', 'light']
+        && d.lastSyncStations is string && d.lastSyncStations.size() >= 1 && d.lastSyncStations.size() <= 64
+        && d.lastSyncTrains is string && d.lastSyncTrains.size() >= 1 && d.lastSyncTrains.size() <= 64
+        && d.lastUpdateTrigger is string && d.lastUpdateTrigger.size() >= 1 && d.lastUpdateTrigger.size() <= 64
+        && d.lastSeen is string && d.lastSeen.size() >= 1 && d.lastSeen.size() <= 64
+        && d.lastSeenAt == request.time
+        && isValidTelemetryHistory(d.history);
     }
 
     function isTelemetryNotFlooded() {
@@ -356,26 +342,21 @@ service cloud.firestore {
     // =========================================================================
 
     function isValidTroubleReportCreate(reportId) {
-      let allowed = [
-        'appName', 'name', 'phone', 'desc', 'version', 'appBuild',
-        'userSection', 'userAgent', 'status', 'timestamp', 'createdAt'
-      ];
+      let d = request.resource.data;
       return reportId.size() >= 10 && reportId.size() <= 64
-        && hasOnlyAllowedFields(allowed)
-        && hasRequiredFields(allowed)
-        && request.resource.data.appName == 'Stacja Alert'
-        && validStr('name', 1, 100)
-        && validStr('phone', 3, 40)
-        && request.resource.data.phone.matches('.*[0-9].*[0-9].*[0-9].*')
-        && validStr('desc', 3, 2000)
-        && validStr('version', 1, 40)
-        && validStr('appBuild', 1, 20)
-        && validStr('userSection', 1, 80)
-        && validStr('userAgent', 1, 350)
-        && request.resource.data.status == 'Nowe'
-        && request.resource.data.timestamp is int
-        && request.resource.data.timestamp >= 1700000000000
-        && request.resource.data.createdAt == request.time;
+        && d.keys().size() == 11
+        && d.appName == 'Stacja Alert'
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 100
+        && d.phone is string && d.phone.size() >= 3 && d.phone.size() <= 40
+        && d.phone.matches('.*[0-9].*[0-9].*[0-9].*')
+        && d.desc is string && d.desc.size() >= 3 && d.desc.size() <= 2000
+        && d.version is string && d.version.size() >= 1 && d.version.size() <= 40
+        && d.appBuild is string && d.appBuild.size() >= 1 && d.appBuild.size() <= 20
+        && d.userSection is string && d.userSection.size() >= 1 && d.userSection.size() <= 80
+        && d.userAgent is string && d.userAgent.size() >= 1 && d.userAgent.size() <= 350
+        && d.status == 'Nowe'
+        && d.timestamp is int && d.timestamp >= 1700000000000
+        && d.createdAt == request.time;
     }
 
     function isValidTroubleReportAdminUpdate() {
@@ -389,11 +370,9 @@ service cloud.firestore {
     }
 
     function isValidAuditLogCreate(logId) {
-      let allowed = ['action', 'target', 'details', 'actorEmail', 'actorUid', 'createdAt'];
       return hasEmailToken()
         && logId.size() >= 10 && logId.size() <= 64
-        && hasOnlyAllowedFields(allowed)
-        && hasRequiredFields(allowed)
+        && request.resource.data.keys().size() == 6
         && validStr('action', 2, 64)
         && validStr('target', 1, 160)
         && validStr('details', 0, 500)
@@ -403,51 +382,28 @@ service cloud.firestore {
     }
 
     function isValidBetaLogBatch(batchId) {
-      let allowed = [
-        'clientId', 'sessionId', 'appVersion', 'appBuild', 'nativeVersionCode',
-        'platform', 'androidSdk', 'deviceModel', 'trainNumber', 'flushReason',
-        'maxLevel', 'eventCount', 'errorCount', 'categories', 'startedAt',
-        'endedAt', 'createdAt', 'expiresAt', 'entriesJson'
-      ];
+      let d = request.resource.data;
       return batchId.size() >= 10 && batchId.size() <= 64
-        && hasOnlyAllowedFields(allowed)
-        && hasRequiredFields(allowed)
-        && request.resource.data.clientId is string
-        && request.resource.data.clientId.matches('^sa_[a-zA-Z0-9_-]{8,56}$')
-        && validStr('sessionId', 6, 64)
-        && validStr('appVersion', 1, 32)
-        && request.resource.data.appBuild is int
-        && request.resource.data.appBuild >= 1
-        && request.resource.data.appBuild <= 100000
-        && request.resource.data.nativeVersionCode is int
-        && request.resource.data.nativeVersionCode >= 1
-        && request.resource.data.nativeVersionCode <= 100000
-        && request.resource.data.platform in ['android', 'web']
-        && request.resource.data.androidSdk is int
-        && request.resource.data.androidSdk >= 0
-        && request.resource.data.androidSdk <= 99
-        && validStr('deviceModel', 1, 80)
-        && validStr('trainNumber', 0, 32)
-        && validStr('flushReason', 1, 32)
-        && request.resource.data.maxLevel in ['info', 'warn', 'error', 'fatal']
-        && request.resource.data.eventCount is int
-        && request.resource.data.eventCount >= 1
-        && request.resource.data.eventCount <= 150
-        && request.resource.data.errorCount is int
-        && request.resource.data.errorCount >= 0
-        && request.resource.data.errorCount <= request.resource.data.eventCount
-        && request.resource.data.categories is list
-        && request.resource.data.categories.size() >= 1
-        && request.resource.data.categories.size() <= 10
-        && request.resource.data.startedAt is int
-        && request.resource.data.startedAt >= 1700000000000
-        && request.resource.data.endedAt is int
-        && request.resource.data.endedAt >= request.resource.data.startedAt
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.expiresAt is timestamp
-        && request.resource.data.expiresAt > request.time
-        && request.resource.data.expiresAt <= request.time + duration.value(30, 'd')
-        && validStr('entriesJson', 2, 65000);
+        && d.keys().size() == 19
+        && d.clientId is string && d.clientId.matches('^sa_[a-zA-Z0-9_-]{8,56}$')
+        && d.sessionId is string && d.sessionId.size() >= 6 && d.sessionId.size() <= 64
+        && d.appVersion is string && d.appVersion.size() >= 1 && d.appVersion.size() <= 32
+        && d.appBuild is int && d.appBuild >= 1 && d.appBuild <= 100000
+        && d.nativeVersionCode is int && d.nativeVersionCode >= 1 && d.nativeVersionCode <= 100000
+        && d.platform in ['android', 'web']
+        && d.androidSdk is int && d.androidSdk >= 0 && d.androidSdk <= 99
+        && d.deviceModel is string && d.deviceModel.size() >= 1 && d.deviceModel.size() <= 80
+        && d.trainNumber is string && d.trainNumber.size() <= 32
+        && d.flushReason is string && d.flushReason.size() >= 1 && d.flushReason.size() <= 32
+        && d.maxLevel in ['info', 'warn', 'error', 'fatal']
+        && d.eventCount is int && d.eventCount >= 1 && d.eventCount <= 150
+        && d.errorCount is int && d.errorCount >= 0 && d.errorCount <= d.eventCount
+        && d.categories is list && d.categories.size() >= 1 && d.categories.size() <= 10
+        && d.startedAt is int && d.startedAt >= 1700000000000
+        && d.endedAt is int && d.endedAt >= d.startedAt
+        && d.createdAt == request.time
+        && d.expiresAt is timestamp && d.expiresAt > request.time && d.expiresAt <= request.time + duration.value(30, 'd')
+        && d.entriesJson is string && d.entriesJson.size() >= 2 && d.entriesJson.size() <= 65000;
     }
 
     // =========================================================================

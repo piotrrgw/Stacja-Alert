@@ -264,6 +264,8 @@ async function loadAllAdminData() {
         if (hasModule("config")) tasks.push(loadSystemConfig());
         if (state.isSuperAdmin) tasks.push(loadAdmins());
         await Promise.all(tasks);
+        if (hasModule("telemetry")) renderTelemetry();
+        if (hasModule("logs")) renderBetaLogs();
     } catch (err) {
         console.error(err);
         showToast("Błąd pobierania danych: " + (err && err.message ? err.message : "brak uprawnień"), true);
@@ -337,15 +339,23 @@ function renderTelemetry() {
         return;
     }
 
+    const logsByClient = buildBetaLogsDeviceMap();
     let html = "";
     filtered.forEach(function(r) {
         const shortId = String(r._id || "").slice(0, 18);
+        const devLogs = logsByClient[r._id] || null;
+        const modelLabel = devLogs && devLogs.deviceModel ? (" • " + devLogs.deviceModel) : "";
+        let logsBtn = "";
+        if (hasModule("logs") && devLogs) {
+            const logBtnCls = devLogs.errorCount > 0 ? "btn-danger" : "btn-primary";
+            logsBtn = " \x3Cbutton type='button' class='btn " + logBtnCls + " btn-sm js-open-device-logs' data-client-id='" + esc(r._id) + "' title='Pokaż połączone logi beta tego urządzenia'\x3ELogi (" + devLogs.eventCount + (devLogs.errorCount > 0 ? (" / " + devLogs.errorCount + " err") : "") + ")\x3C/button\x3E";
+        }
         const delBtn = state.isSuperAdmin
             ? " \x3Cbutton type='button' class='btn btn-danger btn-sm js-del-client' data-id='" + esc(r._id) + "' title='Usuń wpis'\x3E\x3Cspan class='material-symbols-outlined' style='font-size:1rem;'\x3Edelete\x3C/span\x3E\x3C/button\x3E"
             : "";
         html +=
             "\x3Ctr\x3E" +
-                "\x3Ctd\x3E\x3Ccode style='font-size:0.8rem;'\x3E" + esc(shortId) + "\x3C/code\x3E\x3Cdiv style='font-size:0.72rem; color:var(--muted);'\x3E" + esc(r.platform || "?") + " • " + esc(r.screenSize || "") + "\x3C/div\x3E\x3C/td\x3E" +
+                "\x3Ctd\x3E\x3Ccode style='font-size:0.8rem;'\x3E" + esc(shortId) + "\x3C/code\x3E\x3Cdiv style='font-size:0.72rem; color:var(--muted);'\x3E" + esc((r.platform || "?") + " • " + (r.screenSize || "") + modelLabel) + "\x3C/div\x3E\x3C/td\x3E" +
                 "\x3Ctd\x3E\x3Cstrong\x3E" + esc(r.appVersion || "?") + "\x3C/strong\x3E \x3Cspan style='color:var(--muted); font-size:0.78rem;'\x3E(b" + esc(r.appBuild || "?") + " / nat:" + esc(r.nativeVersionCode || "?") + ")\x3C/span\x3E\x3C/td\x3E" +
                 "\x3Ctd\x3E" + esc(r.userSection || "—") + "\x3C/td\x3E" +
                 "\x3Ctd\x3E" + esc(r.networkType || "—") + "\x3C/td\x3E" +
@@ -353,6 +363,7 @@ function renderTelemetry() {
                 "\x3Ctd style='font-size:0.8rem;'\x3E" + esc(r.lastSeen || formatDateTime(r._lastSeenMs)) + "\x3Cdiv style='font-size:0.72rem; color:var(--muted);'\x3E" + esc(r.lastUpdateTrigger || "") + "\x3C/div\x3E\x3C/td\x3E" +
                 "\x3Ctd style='white-space:nowrap;'\x3E" +
                     "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-view-history' data-id='" + esc(r._id) + "'\x3EHistoria\x3C/button\x3E" +
+                    logsBtn +
                     delBtn +
                 "\x3C/td\x3E" +
             "\x3C/tr\x3E";
@@ -483,10 +494,85 @@ async function deleteReport(reportId) {
 }
 
 // =============================================================================
-// LOGI DIAGNOSTYCZNE BETA (beta_logs)
+// LOGI DIAGNOSTYCZNE BETA (beta_logs) — POGRUPOWANE PER URZĄDZENIE (clientId)
 // =============================================================================
+const LOG_LEVEL_RANK = { info: 1, warn: 2, error: 3, fatal: 4 };
+let activeModalDeviceClientId = null;
+let activeModalLogFilter = "all";
+
+function buildBetaLogsDeviceMap() {
+    const telByClient = {};
+    (state.telemetryClients || []).forEach(function(t) {
+        telByClient[t._id] = t;
+    });
+
+    const map = {};
+    (state.betaLogs || []).forEach(function(b) {
+        const cid = String(b.clientId || b._id || "unknown");
+        if (!map[cid]) {
+            const tel = telByClient[cid] || null;
+            map[cid] = {
+                clientId: cid,
+                deviceModel: b.deviceModel || "Urządzenie",
+                androidSdk: b.androidSdk || 0,
+                platform: b.platform || (tel && tel.platform) || "android",
+                appVersion: b.appVersion || (tel && tel.appVersion) || "?",
+                appBuild: b.appBuild || (tel && tel.appBuild) || "?",
+                nativeVersionCode: b.nativeVersionCode || (tel && tel.nativeVersionCode) || "?",
+                userSection: (tel && tel.userSection) || "",
+                networkType: (tel && tel.networkType) || "",
+                lastTrainNumber: b.trainNumber || "",
+                lastTs: b._ts || 0,
+                maxLevel: "info",
+                maxRank: 1,
+                batchCount: 0,
+                eventCount: 0,
+                errorCount: 0,
+                categoriesSet: new Set(),
+                batches: [],
+                entries: []
+            };
+        }
+        const g = map[cid];
+        g.batches.push(b);
+        g.batchCount += 1;
+        g.eventCount += Number(b.eventCount || (b._entries ? b._entries.length : 0));
+        g.errorCount += Number(b.errorCount || 0);
+        if ((b._ts || 0) > g.lastTs) {
+            g.lastTs = b._ts || 0;
+            if (b.appVersion) g.appVersion = b.appVersion;
+            if (b.appBuild) g.appBuild = b.appBuild;
+            if (b.nativeVersionCode) g.nativeVersionCode = b.nativeVersionCode;
+            if (b.deviceModel) g.deviceModel = b.deviceModel;
+            if (b.androidSdk) g.androidSdk = b.androidSdk;
+        }
+        if (!g.lastTrainNumber && b.trainNumber) {
+            g.lastTrainNumber = b.trainNumber;
+        }
+        const bLvl = String(b.maxLevel || "info").toLowerCase();
+        const bRank = LOG_LEVEL_RANK[bLvl] || 1;
+        if (bRank > g.maxRank) {
+            g.maxRank = bRank;
+            g.maxLevel = bLvl;
+        }
+        (Array.isArray(b.categories) ? b.categories : []).forEach(function(c) {
+            g.categoriesSet.add(c);
+        });
+        (Array.isArray(b._entries) ? b._entries : []).forEach(function(ev) {
+            g.entries.push(Object.assign({ _batchId: b._id, _ver: b.appVersion, _train: b.trainNumber || "" }, ev));
+        });
+    });
+
+    Object.keys(map).forEach(function(cid) {
+        const g = map[cid];
+        g.categories = Array.from(g.categoriesSet);
+        g.entries.sort(function(a, b) { return (Number(b.t) || 0) - (Number(a.t) || 0); });
+    });
+    return map;
+}
+
 async function loadBetaLogs() {
-    const qRef = query(collection(db, "beta_logs"), orderBy("createdAt", "desc"), limit(150));
+    const qRef = query(collection(db, "beta_logs"), orderBy("createdAt", "desc"), limit(200));
     const snap = await getDocs(qRef);
     const rows = [];
     snap.forEach(function(d) {
@@ -506,45 +592,44 @@ async function loadBetaLogs() {
 }
 
 function renderBetaLogs() {
-    const all = state.betaLogs;
+    const allBatches = state.betaLogs;
+    const deviceMap = buildBetaLogsDeviceMap();
+    const devices = Object.values(deviceMap).sort(function(a, b) { return b.lastTs - a.lastTs; });
+
     let totalEvents = 0;
     let totalErrors = 0;
-    const devSet = new Set();
-    all.forEach(function(b) {
-        totalEvents += Number(b.eventCount || 0);
-        totalErrors += Number(b.errorCount || 0);
-        if (b.clientId) devSet.add(b.clientId);
+    devices.forEach(function(g) {
+        totalEvents += g.eventCount;
+        totalErrors += g.errorCount;
     });
 
     const badge = document.getElementById("countBetaLogs");
     if (badge) {
-        badge.textContent = String(totalErrors > 0 ? totalErrors : all.length);
+        badge.textContent = String(totalErrors > 0 ? totalErrors : devices.length);
         badge.classList.toggle("is-alert", totalErrors > 0);
     }
     const elBatches = document.getElementById("kpiLogsBatches");
-    if (elBatches) elBatches.textContent = String(all.length);
+    if (elBatches) elBatches.textContent = String(allBatches.length);
     const elEvents = document.getElementById("kpiLogsEvents");
     if (elEvents) elEvents.textContent = String(totalEvents);
     const elErrs = document.getElementById("kpiLogsErrors");
     if (elErrs) elErrs.textContent = String(totalErrors);
     const elDevs = document.getElementById("kpiLogsDevices");
-    if (elDevs) elDevs.textContent = String(devSet.size);
+    if (elDevs) elDevs.textContent = String(devices.length);
 
     const searchQ = String((document.getElementById("betaLogsSearch") && document.getElementById("betaLogsSearch").value) || "").trim().toLowerCase();
     const lvlFilter = String((document.getElementById("betaLogsLevelFilter") && document.getElementById("betaLogsLevelFilter").value) || "all");
     const catFilter = String((document.getElementById("betaLogsCatFilter") && document.getElementById("betaLogsCatFilter").value) || "all");
 
-    const filtered = all.filter(function(b) {
-        if (lvlFilter === "error" && Number(b.errorCount || 0) <= 0) return false;
-        if (lvlFilter === "warn" && b.maxLevel === "info") return false;
-        if (catFilter !== "all") {
-            const cats = Array.isArray(b.categories) ? b.categories : [];
-            if (cats.indexOf(catFilter) === -1) return false;
-        }
+    const filtered = devices.filter(function(g) {
+        if (lvlFilter === "error" && g.errorCount <= 0) return false;
+        if (lvlFilter === "warn" && g.maxLevel === "info") return false;
+        if (catFilter !== "all" && g.categories.indexOf(catFilter) === -1) return false;
         if (searchQ) {
             const hay = [
-                b.clientId, b.deviceModel, b.trainNumber, b.appVersion,
-                b.flushReason, (b.categories || []).join(" "), b.entriesJson
+                g.clientId, g.deviceModel, g.userSection, g.lastTrainNumber, g.appVersion,
+                g.categories.join(" "),
+                g.batches.map(function(b) { return b.entriesJson || ""; }).join(" ")
             ].join(" ").toLowerCase();
             if (hay.indexOf(searchQ) === -1) return false;
         }
@@ -554,40 +639,43 @@ function renderBetaLogs() {
     const container = document.getElementById("betaLogsListContainer");
     if (!container) return;
     if (filtered.length === 0) {
-        container.innerHTML = "\x3Cp style='color:var(--muted); text-align:center; padding:18px;'\x3EBrak paczek logów pasujących do filtra.\x3C/p\x3E";
+        container.innerHTML = "\x3Cp style='color:var(--muted); text-align:center; padding:18px;'\x3EBrak urządzeń pasujących do filtra.\x3C/p\x3E";
         return;
     }
 
     let html = "";
-    filtered.forEach(function(b) {
-        const lvl = b.maxLevel || "info";
+    filtered.forEach(function(g) {
+        const lvl = g.maxLevel || "info";
         const pillCls = (lvl === "error" || lvl === "fatal") ? "st-nowe" : (lvl === "warn" ? "st-trakcie" : "st-rozwiazane");
-        const catsHtml = (Array.isArray(b.categories) ? b.categories : []).map(function(c) {
+        const catsHtml = g.categories.map(function(c) {
             return "\x3Cspan class='stat-chip' style='font-size:0.74rem; padding:3px 8px;'\x3E" + esc(c) + "\x3C/span\x3E";
         }).join(" ");
-        const trainBadge = b.trainNumber
-            ? " • \x3Cstrong style='color:var(--primary);'\x3EPoc. " + esc(b.trainNumber) + "\x3C/strong\x3E"
+        const secBadge = g.userSection
+            ? " • \x3Cspan style='color:var(--ok); font-weight:700;'\x3E" + esc(g.userSection) + "\x3C/span\x3E"
+            : "";
+        const trainBadge = g.lastTrainNumber
+            ? " • \x3Cstrong style='color:var(--primary);'\x3EPoc. " + esc(g.lastTrainNumber) + "\x3C/strong\x3E"
             : "";
         const delBtn = state.isSuperAdmin
-            ? "\x3Cbutton type='button' class='btn btn-danger btn-sm js-del-log-batch' data-id='" + esc(b._id) + "'\x3EUsuń\x3C/button\x3E"
+            ? "\x3Cbutton type='button' class='btn btn-danger btn-sm js-del-device-logs' data-client-id='" + esc(g.clientId) + "'\x3EUsuń logi (" + g.batchCount + ")\x3C/button\x3E"
             : "";
         html +=
             "\x3Cdiv class='item-card'\x3E" +
                 "\x3Cdiv class='item-head'\x3E" +
                     "\x3Cdiv\x3E" +
-                        "\x3Cstrong\x3E" + esc(b.deviceModel || "Urządzenie") + "\x3C/strong\x3E" + trainBadge +
-                        "\x3Cdiv style='font-size:0.78rem; color:var(--muted);'\x3E\x3Ccode\x3E" + esc(String(b.clientId || "").slice(0, 22)) + "\x3C/code\x3E • " + esc(b.appVersion || "?") + " (b" + esc(b.appBuild || "?") + " / SDK " + esc(b.androidSdk || 0) + ")\x3C/div\x3E" +
+                        "\x3Cstrong style='font-size:1rem;'\x3E" + esc(g.deviceModel) + "\x3C/strong\x3E" + secBadge + trainBadge +
+                        "\x3Cdiv style='font-size:0.78rem; color:var(--muted); margin-top:2px;'\x3E\x3Ccode\x3E" + esc(g.clientId) + "\x3C/code\x3E • " + esc(g.appVersion) + " (b" + esc(g.appBuild) + " / SDK " + esc(g.androidSdk) + ")\x3C/div\x3E" +
                     "\x3C/div\x3E" +
-                    "\x3Cspan class='status-pill " + pillCls + "'\x3E" + esc(lvl.toUpperCase()) + " • " + esc(b.eventCount || 0) + " zd." + (b.errorCount > 0 ? (" (" + b.errorCount + " err)") : "") + "\x3C/span\x3E" +
+                    "\x3Cspan class='status-pill " + pillCls + "'\x3E" + esc(lvl.toUpperCase()) + " • " + esc(g.eventCount) + " zd." + (g.errorCount > 0 ? (" (" + g.errorCount + " err)") : "") + "\x3C/span\x3E" +
                 "\x3C/div\x3E" +
                 "\x3Cdiv class='item-meta'\x3E" +
-                    "\x3Cspan\x3EOdebrano: " + esc(formatDateTime(b._ts)) + "\x3C/span\x3E" +
-                    "\x3Cspan\x3EWyzwalacz: " + esc(b.flushReason || "periodic") + "\x3C/span\x3E" +
+                    "\x3Cspan\x3EOstatnia paczka: " + esc(formatDateTime(g.lastTs)) + "\x3C/span\x3E" +
+                    "\x3Cspan\x3EPołączonych paczek: \x3Cstrong\x3E" + esc(g.batchCount) + "\x3C/strong\x3E\x3C/span\x3E" +
                 "\x3C/div\x3E" +
                 "\x3Cdiv style='display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;'\x3E" + catsHtml + "\x3C/div\x3E" +
                 "\x3Cdiv class='item-actions'\x3E" +
-                    "\x3Cbutton type='button' class='btn btn-primary btn-sm js-open-log-batch' data-id='" + esc(b._id) + "'\x3EPokaż oś czasu (" + esc(b.eventCount || 0) + ")\x3C/button\x3E" +
-                    "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-dl-log-batch' data-id='" + esc(b._id) + "'\x3EPobierz JSON\x3C/button\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-primary btn-sm js-open-device-logs' data-client-id='" + esc(g.clientId) + "'\x3EPokaż oś czasu urządzenia (" + esc(g.eventCount) + ")\x3C/button\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-dl-device-logs' data-client-id='" + esc(g.clientId) + "'\x3EPobierz JSON\x3C/button\x3E" +
                     delBtn +
                 "\x3C/div\x3E" +
             "\x3C/div\x3E";
@@ -595,72 +683,115 @@ function renderBetaLogs() {
     container.innerHTML = html;
 }
 
-function openBetaLogBatchModal(batchId) {
-    const b = state.betaLogs.find(function(x) { return x._id === batchId; });
-    if (!b) return;
-    document.getElementById("historyModalTitle").textContent = "Logi: " + (b.deviceModel || b.clientId) + (b.trainNumber ? (" • Poc. " + b.trainNumber) : "");
-    let body = "\x3Cdiv style='font-size:0.78rem; color:var(--muted); margin-bottom:12px;'\x3E" +
-        "ID: \x3Ccode\x3E" + esc(b.clientId || "") + "\x3C/code\x3E • Wersja: " + esc(b.appVersion || "?") + " (b" + esc(b.appBuild || "?") + ", nat:" + esc(b.nativeVersionCode || "?") + ") • SDK: " + esc(b.androidSdk || 0) +
-    "\x3C/div\x3E";
+function renderDeviceLogsModalBody() {
+    if (!activeModalDeviceClientId) return;
+    const deviceMap = buildBetaLogsDeviceMap();
+    const g = deviceMap[activeModalDeviceClientId];
+    if (!g) return;
 
-    const entries = Array.isArray(b._entries) ? b._entries : [];
-    if (entries.length === 0) {
-        body += "\x3Cp style='color:var(--muted);'\x3EBrak zdarzeń w paczce.\x3C/p\x3E";
+    document.getElementById("historyModalTitle").textContent = "Logi urządzenia: " + g.deviceModel + (g.userSection ? (" (" + g.userSection + ")") : "");
+
+    const filterBtns = [
+        { k: "all", lbl: "Wszystkie (" + g.entries.length + ")" },
+        { k: "error", lbl: "Błędy (" + g.errorCount + ")" },
+        { k: "warn", lbl: "Ostrzeżenia+" },
+        { k: "gps", lbl: "GPS" },
+        { k: "duty", lbl: "Obsługa / PLK" },
+        { k: "alert", lbl: "Alerty / TTS" }
+    ].map(function(f) {
+        const cls = activeModalLogFilter === f.k ? "btn-primary" : "btn-ghost";
+        return "\x3Cbutton type='button' class='btn " + cls + " btn-sm js-modal-log-filter' data-filter='" + f.k + "'\x3E" + esc(f.lbl) + "\x3C/button\x3E";
+    }).join(" ");
+
+    const list = g.entries.filter(function(ev) {
+        const lvl = String(ev.l || "info").toLowerCase();
+        const cat = String(ev.c || "").toLowerCase();
+        if (activeModalLogFilter === "error") return lvl === "error" || lvl === "fatal";
+        if (activeModalLogFilter === "warn") return lvl === "warn" || lvl === "error" || lvl === "fatal";
+        if (activeModalLogFilter === "gps") return cat === "gps";
+        if (activeModalLogFilter === "duty") return cat === "duty" || cat === "plk";
+        if (activeModalLogFilter === "alert") return cat === "alert" || cat === "tts";
+        return true;
+    });
+
+    let body =
+        "\x3Cdiv style='font-size:0.78rem; color:var(--muted); margin-bottom:10px;'\x3E" +
+            "ID: \x3Ccode\x3E" + esc(g.clientId) + "\x3C/code\x3E • " + esc(g.appVersion) + " (b" + esc(g.appBuild) + ", nat:" + esc(g.nativeVersionCode) + ") • SDK: " + esc(g.androidSdk) + " • Paczek: " + esc(g.batchCount) +
+        "\x3C/div\x3E" +
+        "\x3Cdiv style='display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;'\x3E" + filterBtns + "\x3C/div\x3E";
+
+    if (list.length === 0) {
+        body += "\x3Cp style='color:var(--muted);'\x3EBrak zdarzeń w tym filtrze.\x3C/p\x3E";
     } else {
-        entries.forEach(function(ev) {
+        list.slice(0, 300).forEach(function(ev) {
             const lvl = String(ev.l || "info").toLowerCase();
             const borderCol = (lvl === "error" || lvl === "fatal") ? "#ef4444" : (lvl === "warn" ? "#f59e0b" : "#334155");
             const dataStr = ev.d ? JSON.stringify(ev.d) : "";
+            const verTag = ev._ver ? (" • " + ev._ver) : "";
             body +=
                 "\x3Cdiv class='item-card' style='padding:10px; border-left:3px solid " + borderCol + ";'\x3E" +
                     "\x3Cdiv style='display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.82rem;'\x3E" +
                         "\x3Cstrong\x3E[" + esc(lvl.toUpperCase()) + " / " + esc(ev.c || "?") + " / " + esc(ev.s || "?") + "] " + esc(ev.e || "event") + "\x3C/strong\x3E" +
-                        "\x3Cspan style='color:var(--primary); font-variant-numeric:tabular-nums;'\x3E" + esc(formatDateTime(Number(ev.t || 0))) + "\x3C/span\x3E" +
+                        "\x3Cspan style='color:var(--primary); font-variant-numeric:tabular-nums;'\x3E" + esc(formatDateTime(Number(ev.t || 0)) + verTag) + "\x3C/span\x3E" +
                     "\x3C/div\x3E" +
                     (dataStr ? ("\x3Ccode style='display:block; margin-top:6px; font-size:0.75rem; color:var(--muted); word-break:break-all; background:rgba(0,0,0,0.22); padding:6px 8px; border-radius:6px;'\x3E" + esc(dataStr) + "\x3C/code\x3E") : "") +
                 "\x3C/div\x3E";
         });
     }
     document.getElementById("historyModalBody").innerHTML = body;
+}
+
+function openBetaLogsDeviceModal(clientId) {
+    activeModalDeviceClientId = clientId;
+    activeModalLogFilter = "all";
+    renderDeviceLogsModalBody();
     document.getElementById("historyModal").classList.remove("hidden");
 }
 
-function downloadBetaLogBatchJson(batchId) {
-    const b = state.betaLogs.find(function(x) { return x._id === batchId; });
-    if (!b) return;
+function downloadBetaLogsDeviceJson(clientId) {
+    const deviceMap = buildBetaLogsDeviceMap();
+    const g = deviceMap[clientId];
+    if (!g) return;
     const exportObj = {
-        batchId: b._id,
-        clientId: b.clientId,
-        sessionId: b.sessionId,
-        deviceModel: b.deviceModel,
-        androidSdk: b.androidSdk,
-        appVersion: b.appVersion,
-        appBuild: b.appBuild,
-        nativeVersionCode: b.nativeVersionCode,
-        trainNumber: b.trainNumber,
-        flushReason: b.flushReason,
-        startedAt: formatDateTime(b.startedAt),
-        endedAt: formatDateTime(b.endedAt),
-        entries: b._entries || []
+        clientId: g.clientId,
+        deviceModel: g.deviceModel,
+        androidSdk: g.androidSdk,
+        platform: g.platform,
+        appVersion: g.appVersion,
+        appBuild: g.appBuild,
+        nativeVersionCode: g.nativeVersionCode,
+        userSection: g.userSection || null,
+        batchCount: g.batchCount,
+        eventCount: g.eventCount,
+        errorCount: g.errorCount,
+        exportedAt: formatDateTime(Date.now()),
+        entries: g.entries.map(function(ev) {
+            return { t: ev.t, time: formatDateTime(Number(ev.t || 0)), l: ev.l, c: ev.c, s: ev.s, e: ev.e, ver: ev._ver || "", d: ev.d || undefined };
+        })
     };
     const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "stacja-alert-logs-" + (b.trainNumber || b.clientId || b._id).replace(/[^a-zA-Z0-9_-]/g, "_") + ".json";
+    a.download = "stacja-alert-device-" + g.clientId.replace(/[^a-zA-Z0-9_-]/g, "_") + ".json";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
 }
 
-async function deleteBetaLogBatch(batchId) {
-    if (!state.isSuperAdmin) return;
-    if (!window.confirm("Usunąć tę paczkę logów z Firestore?")) return;
-    await deleteDoc(doc(db, "beta_logs", batchId));
-    await writeAuditLog("beta_logs_delete", batchId, "Usunięto paczkę logów beta.");
-    showToast("Usunięto paczkę logów.");
+async function deleteDeviceBetaLogs(clientId) {
+    if (!state.isSuperAdmin || !clientId) return;
+    const toDelete = state.betaLogs.filter(function(b) { return b.clientId === clientId; });
+    if (toDelete.length === 0) return;
+    if (!window.confirm("Usunąć wszystkie (" + toDelete.length + ") paczki logów urządzenia " + clientId + "?")) return;
+    for (let i = 0; i < toDelete.length; i++) {
+        await deleteDoc(doc(db, "beta_logs", toDelete[i]._id));
+    }
+    await writeAuditLog("beta_logs_device_delete", clientId, "Usunięto " + toDelete.length + " paczek logów urządzenia.");
+    showToast("Usunięto " + toDelete.length + " paczek logów urządzenia.");
     await loadBetaLogs();
+    if (hasModule("telemetry")) renderTelemetry();
 }
 
 async function purgeExpiredBetaLogs() {
@@ -1026,13 +1157,27 @@ function bindUiEvents() {
             openClientHistoryModal(histBtn.dataset.id);
             return;
         }
+        const logsBtn = ev.target.closest(".js-open-device-logs");
+        if (logsBtn) {
+            openBetaLogsDeviceModal(logsBtn.dataset.clientId);
+            return;
+        }
         const delBtn = ev.target.closest(".js-del-client");
         if (delBtn) {
             deleteTelemetryClient(delBtn.dataset.id);
         }
     });
 
+    document.getElementById("historyModalBody").addEventListener("click", function(ev) {
+        const fBtn = ev.target.closest(".js-modal-log-filter");
+        if (fBtn) {
+            activeModalLogFilter = fBtn.dataset.filter || "all";
+            renderDeviceLogsModalBody();
+        }
+    });
+
     document.getElementById("btnCloseHistoryModal").addEventListener("click", function() {
+        activeModalDeviceClientId = null;
         document.getElementById("historyModal").classList.add("hidden");
     });
 
@@ -1075,20 +1220,20 @@ function bindUiEvents() {
     }
 
     document.getElementById("betaLogsListContainer").addEventListener("click", function(ev) {
-        const openBtn = ev.target.closest(".js-open-log-batch");
+        const openBtn = ev.target.closest(".js-open-device-logs");
         if (openBtn) {
-            openBetaLogBatchModal(openBtn.dataset.id);
+            openBetaLogsDeviceModal(openBtn.dataset.clientId);
             return;
         }
-        const dlBtn = ev.target.closest(".js-dl-log-batch");
+        const dlBtn = ev.target.closest(".js-dl-device-logs");
         if (dlBtn) {
-            downloadBetaLogBatchJson(dlBtn.dataset.id);
+            downloadBetaLogsDeviceJson(dlBtn.dataset.clientId);
             return;
         }
-        const delBtn = ev.target.closest(".js-del-log-batch");
+        const delBtn = ev.target.closest(".js-del-device-logs");
         if (delBtn) {
-            deleteBetaLogBatch(delBtn.dataset.id).catch(function(e) {
-                showToast("Błąd usuwania paczki: " + e.message, true);
+            deleteDeviceBetaLogs(delBtn.dataset.clientId).catch(function(e) {
+                showToast("Błąd usuwania logów urządzenia: " + e.message, true);
             });
         }
     });
