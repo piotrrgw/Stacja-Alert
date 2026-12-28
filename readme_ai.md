@@ -7,10 +7,10 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
 
 ## 2. Architektura baz danych (Firestore — tryb tylko do odczytu z klienta + telemetria)
 1. **`asystent-kas-biletowych` (`db`)**:
-   - `system/db_status` — wersje baz, komunikaty systemowe, tryb serwisowy, czasy TTL.
+   - `system/db_status` — wersje baz stacji/pociągów, tryb serwisowy, czasy TTL.
    - `zgloszenia_awarii` — formularz zgłoszenia usterki technicznej aplikacji.
    - `zgloszenia_radio` — zgłoszenia kanałów radiowych / GSM-R na stacji.
-   - `telemetry_logs` — opcjonalna, anonimowa telemetria błędów synchronizacji.
+   - **BRAK** zapisów telemetrii (telemetria AKB została całkowicie odpięta).
 2. **`akb-data` (`publicDb`)**:
    - **Wyłącznie `public_data/stations_dict`** — współrzędne GPS stacji, kanały radiowe (`kanaly_radiowe`, `kanal_glowny`, `gsm_r`), `zakladIc`, `zakladBorders`, `zakladBorderOverrides`, kraje.
    - **BRAK** jakichkolwiek zapytań do `offices_*`.
@@ -40,7 +40,7 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
   - **APK:** pobiera `StacjaAlert-vX.Y.Z-bN.apk`, sprawdza `canRequestPackageInstalls()` i otwiera instalator przez `FileProvider`.
 
 ## 4. Warstwa webowa (`web/`)
-- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.2"`, `APP_BUILD="3"`, `NATIVE_VERSION_CODE=2`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
+- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.3"`, `APP_BUILD="4"`, `NATIVE_VERSION_CODE=2`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
 - `web/index.html` + `web/js/index.js` + `web/css/index.css`:
   - Ekran startowy **Konfiguracja obsługi (`#dutySetupPanel`)** gdy brak aktywnej obsługi w `SA_ACTIVE_DUTY_V1`.
   - Bezpośredni widok trasy + `#activeDutyBanner` (odcinek `OD → DO`, przełącznik pełnej trasy, przycisk zakończenia) gdy obsługa jest aktywna.

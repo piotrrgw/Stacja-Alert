@@ -2429,125 +2429,20 @@ function hasValidUserSection() {
     return Boolean(current && DK_SECTIONS.includes(current));
 }
 
-// --- MODUŁ TELEMETRII I INTELIGENTNEJ KOLEJKI (SMART QUEUE) ---
+// Telemetria AKB została całkowicie odpięta — Stacja Alert jest niezależnym projektem i nie wysyła logów telemetrycznych.
 window._isTelemetrySending = false;
 window._telemetryRetryTimer = null;
 window._pendingTelemetryAcceptedTrigger = false;
 window._appBooted = false;
 
-window.flushTelemetryQueue = async function() {
-    if (localStorage.getItem('AKB_TELEMETRY_CONSENT') !== 'true') return;
-    if (localStorage.getItem('AKB_CFG_TELEMETRY_DISABLED') === 'true') return;
-    if (!hasValidUserSection()) return;
-    const queue = JSON.parse(localStorage.getItem('AKB_TELEMETRY_QUEUE') || '[]');
-    if (queue.length > 0) {
-        return window.sendTelemetry('queue_retry_flush');
-    }
-};
+try {
+    localStorage.removeItem('AKB_TELEMETRY_QUEUE');
+    localStorage.removeItem('AKB_TELEMETRY_CONSENT');
+    localStorage.removeItem('AKB_CLIENT_ID');
+} catch (e) {}
 
-window.sendTelemetry = async function(triggerSource) {
-    if (localStorage.getItem('AKB_TELEMETRY_CONSENT') !== 'true') return;
-    if (localStorage.getItem('AKB_CFG_TELEMETRY_DISABLED') === 'true') return;
-    if (!hasValidUserSection()) return;
-
-    const clientId = window.getClientId();
-    let network = 'Nieznana';
-    
-    if (navigator.connection) {
-        const type = navigator.connection.type; 
-        const effType = navigator.connection.effectiveType;             
-        if (type === 'wifi') {
-            network = 'WiFi';
-        } else if (type === 'cellular' || effType) {
-            const effUpper = effType ? effType.toUpperCase() : 'Brak danych';
-            network = 'Kom\u00F3rkowa (' + effUpper + ')';
-        }
-    }
-    
-    const isStandalone = Boolean(
-        (window.AkbNative && window.AkbNative.isNative) ||
-        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-    );
-    const lastKasySync = localStorage.getItem(SYNC_KEY + '_TIMESTAMP');
-    const lastStationsSync = localStorage.getItem('STATIONS_SYNC_TIMESTAMP');
-    const lastTrainsSync = localStorage.getItem('TRAINS_SYNC_TIMESTAMP');
-    const userSection = localStorage.getItem('AKB_USER_SECTION') || 'Nie wybrano';
-    const nowStr = new Date().toLocaleString('pl-PL');
-
-    const historyEntry = {
-        id: Date.now() + '_' + Math.random().toString(36).substr(2, 5), 
-        time: nowStr,
-        trigger: triggerSource,
-        version: window.APP_VERSION || "Starsza",
-        network: network,
-        kasySync: lastKasySync ? new Date(parseInt(lastKasySync, 10)).toLocaleString('pl-PL') : 'Brak',
-        stationsSync: lastStationsSync ? new Date(parseInt(lastStationsSync, 10)).toLocaleString('pl-PL') : 'Brak',
-        trainsSync: lastTrainsSync ? new Date(parseInt(lastTrainsSync, 10)).toLocaleString('pl-PL') : 'Brak'
-    };
-
-    const basePayload = {
-        clientId: clientId,
-        userAgent: navigator.userAgent,
-        screenSize: window.screen.width + 'x' + window.screen.height,
-        appVersion: window.APP_VERSION || "Starsza",
-        isStandalone: isStandalone,
-        networkType: network,
-        theme: document.documentElement.getAttribute('data-theme') || 'dark',
-        userSection: userSection,
-        lastSyncKasy: historyEntry.kasySync,
-        lastSyncStations: historyEntry.stationsSync,
-        lastSyncTrains: historyEntry.trainsSync,
-        lastUpdateTrigger: triggerSource,
-        lastSeen: nowStr
-    };
-
-    let queue = JSON.parse(localStorage.getItem('AKB_TELEMETRY_QUEUE') || '[]');
-    if (triggerSource !== 'queue_retry_flush') {
-        queue.push(historyEntry);
-    }
-    if (queue.length > 50) queue = queue.slice(-50);
-    localStorage.setItem('AKB_TELEMETRY_QUEUE', JSON.stringify(queue));
-
-    if (window._isTelemetrySending || !navigator.onLine || queue.length === 0) {
-        return;
-    }
-
-    window._isTelemetrySending = true;
-    const itemsToSend = [...queue];
-    const sendingIds = new Set(itemsToSend.map(item => item.id));
-
-    try {
-        const payloadToSend = {
-            ...basePayload,
-            history: arrayUnion(...itemsToSend)
-        };
-        await setDoc(doc(db, 'system', 'telemetry', 'clients', clientId), payloadToSend, { merge: true });
-
-        const currentQueue = JSON.parse(localStorage.getItem('AKB_TELEMETRY_QUEUE') || '[]');
-        const remainingQueue = currentQueue.filter(item => !sendingIds.has(item.id));
-        if (remainingQueue.length > 0) {
-            localStorage.setItem('AKB_TELEMETRY_QUEUE', JSON.stringify(remainingQueue));
-            setTimeout(() => window.flushTelemetryQueue(), 1000);
-        } else {
-            localStorage.removeItem('AKB_TELEMETRY_QUEUE');
-        }
-
-        if (window._telemetryRetryTimer) {
-            clearTimeout(window._telemetryRetryTimer);
-            window._telemetryRetryTimer = null;
-        }
-    } catch(e) {
-        console.warn("B\u0142\u0105d wysy\u0142ki telemetrii (zostanie ponowiona z kolejn\u0105 paczk\u0105):", e);
-        if (!window._telemetryRetryTimer) {
-            window._telemetryRetryTimer = setTimeout(() => {
-                window._telemetryRetryTimer = null;
-                window.flushTelemetryQueue();
-            }, 30000);
-        }
-    } finally {
-        window._isTelemetrySending = false;
-    }
-};
+window.flushTelemetryQueue = async function() {};
+window.sendTelemetry = async function() {};
 
 window.addEventListener('online', () => {
     const netMsg = document.getElementById('networkStatus');
@@ -12849,18 +12744,8 @@ try {
     if (isBot) {
         console.warn("Wykryto Bota. Całkowite odcięcie pobierania z bazy Firebase.");
     } else {
-        const teleConsent = localStorage.getItem('AKB_TELEMETRY_CONSENT');
-        if (teleConsent === 'true' || teleConsent === 'false') {
-            bootApplication();
-        } else {
-            setTimeout(() => {
-                const modal = document.getElementById('telemetryModal');
-                if (modal) {
-                    modal.style.display = 'flex';
-                    modal.classList.add('active');
-                }
-            }, 100);
-        }
+        // Stacja Alert nie korzysta z telemetrii AKB — uruchamiamy aplikację bezpośrednio
+        bootApplication();
     }
 
 } catch (e) {

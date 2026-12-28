@@ -617,46 +617,6 @@
         </button>
     </div>
 
-    <!-- Modal Telemetrii -->
-    <div id="telemetryModal" class="menu-overlay" style="display:none; justify-content:center; align-items:center; padding: 20px; z-index: 10000; background: var(--bg-gradient); overflow-y: auto;">
-        <div class="glass-modal" style="width:100%; max-width:500px; padding:26px 22px; text-align:center; max-height: 90vh; overflow-y: auto; box-shadow: 0 12px 36px rgba(0,0,0,0.45); border-radius: 18px;">
-            <div style="display: inline-flex; align-items: center; justify-content: center; width: 62px; height: 62px; border-radius: 50%; background: var(--primary-bg-subtle); color: var(--primary); margin-bottom: 12px;">
-                <span class="material-symbols-outlined" style="font-size: 2.4rem;">notifications_active</span>
-            </div>
-            <h3 style="margin: 0 0 6px 0; color:var(--text-main); font-size: 1.35rem; font-weight: 800;">Witaj w Stacja Alert!</h3>
-            <p style="margin: 0 0 16px 0; font-size: 0.88rem; color: var(--text-muted);">Asystent obsługi pociągu z alarmami GPS, lektorem TTS i podglądem opóźnień LIVE.</p>
-
-            <div style="font-size:0.87rem; color:var(--text-muted); margin-bottom:20px; text-align: left; line-height: 1.55; background: rgba(0,0,0,0.15); padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border-color);">
-                <div style="display: flex; flex-direction: column; gap: 7px; font-size: 0.83rem;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span class="material-symbols-outlined" style="color: var(--open); font-size: 1.15rem;">my_location</span>
-                        <span><strong>Lokalizacja GPS:</strong> w 100% lokalna w telefonie (nigdy nie opuszcza urządzenia).</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span class="material-symbols-outlined" style="color: var(--open); font-size: 1.15rem;">security</span>
-                        <span><strong>Brak danych osobowych:</strong> aplikacja nie zbiera haseł ani danych osobowych.</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span class="material-symbols-outlined" style="color: var(--open); font-size: 1.15rem;">sync</span>
-                        <span><strong>Diagnostyka szlaku:</strong> anonimowe logi błędów synchronizacji rozkładów.</span>
-                    </div>
-                </div>
-                <p style="margin: 10px 0 0 0; font-size: 0.8rem; text-align: center; color: var(--text-muted);">
-                    Zgodę możesz zmienić w <a href="polityka.html" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 600; text-decoration: underline;">Polityce prywatności</a>.
-                </p>
-            </div>
-
-            <div style="display: flex; flex-direction: column; gap: 8px;">
-                <button class="btn-sync" onclick="window.acceptTelemetry()" style="margin:0; width:100%; min-height:48px; background: var(--open); color: #ffffff; font-size: 1.02rem; font-weight: 700; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35); border: none; cursor: pointer;">
-                    <span class="material-symbols-outlined" style="font-size: 1.3rem;">check_circle</span> Przejdź do aplikacji
-                </button>
-                <button type="button" onclick="window.rejectTelemetry()" style="margin:0; background: transparent; border: none; color: var(--text-muted); font-size: 0.83rem; text-decoration: underline; cursor: pointer; padding: 8px 12px; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; width: 100%;">
-                    Uruchom bez telemetrii diagnostycznej
-                </button>
-            </div>
-        </div>
-    </div>
-
     <!-- Loader pociągu -->
     <div id="trainLoaderOverlay" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: var(--bg-gradient); z-index: 100000; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; padding: 20px; text-align: center;">
         <h2 style="color: var(--text-main); margin-bottom: 5px;">Synchronizacja rozkładów...</h2>

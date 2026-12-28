@@ -4,336 +4,104 @@
     <script>
       (function() {
         var pref = localStorage.getItem('AKB_THEME_PREFERENCE');
-        var theme = 'dark';
-        if (pref === 'dark' || pref === 'light') {
-          theme = pref;
-        } else {
-          try {
-            if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-              theme = 'dark';
-            } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-              theme = 'light';
-            } else {
-              theme = 'dark';
-            }
-          } catch(e) {
-            theme = 'dark';
-          }
-        }
+        var theme = (pref === 'dark' || pref === 'light') ? pref : 'dark';
         document.documentElement.setAttribute('data-theme', theme);
-        try {
-          var _m = new Date().getMonth() + 1;
-          var _season = (_m >= 3 && _m <= 5) ? 'spring' : (_m >= 6 && _m <= 8) ? 'summer' : (_m >= 9 && _m <= 11) ? 'autumn' : 'winter';
-          document.documentElement.setAttribute('data-season', _season);
-        } catch(e) {
-          document.documentElement.setAttribute('data-season', 'winter');
-        }
       })();
     </script>
     <meta name="color-scheme" content="dark light">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#0f172a">
-    <title>Polityka Prywatności i Ochrona Danych - Stacja Alert</title>
-    
-    <link rel="icon" href="favicon.ico?v=3" sizes="48x48">
-    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=3">
-    <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=3">
-    <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3">
+    <title>Polityka Prywatności - Stacja Alert</title>
+
+    <link rel="icon" href="favicon.ico?v=4" sizes="48x48">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg?v=4">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
-    <link rel="stylesheet" href="css/index.css?v=10">
-    
+    <link rel="stylesheet" href="css/index.css?v=11">
+
     <style>
-        .policy-container {
-            max-width: 820px;
-            margin: 0 auto;
-            padding: 25px 16px 50px 16px;
-        }
+        .policy-container { max-width: 820px; margin: 0 auto; padding: 25px 16px 50px 16px; }
         .policy-card {
             background: var(--glass-bg);
             border: 1px solid var(--glass-border);
             border-radius: 16px;
-            padding: 24px;
+            padding: 22px;
             box-shadow: var(--shadow);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            margin-bottom: 20px;
+            margin-bottom: 18px;
             text-align: left;
-            line-height: 1.65;
+            line-height: 1.6;
         }
         .policy-card h2 {
             margin-top: 0;
             color: var(--primary);
-            font-size: 1.25rem;
+            font-size: 1.18rem;
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
             border-bottom: 1px solid var(--glass-border);
-            padding-bottom: 10px;
+            padding-bottom: 8px;
         }
-        .policy-card p, .policy-card li {
-            color: var(--text);
-            font-size: 0.95rem;
-        }
-        .policy-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 10px;
-            border-radius: 6px;
-            font-size: 0.85rem;
-            font-weight: bold;
-        }
-        .badge-success {
-            background: var(--open-bg-subtle);
-            color: var(--open);
-            border: 1px solid var(--open);
-        }
-        .badge-info {
-            background: var(--primary-bg-subtle);
-            color: var(--primary);
-            border: 1px solid var(--primary);
-        }
-        .badge-warn {
-            background: var(--break-bg-subtle);
-            color: var(--break);
-            border: 1px solid var(--break);
-        }
+        .policy-card p, .policy-card li { color: var(--text); font-size: 0.94rem; }
         .highlight-box {
             background: rgba(16, 185, 129, 0.08);
             border-left: 4px solid var(--open);
             padding: 14px;
             border-radius: 8px;
-            margin: 15px 0;
+            margin: 14px 0 0 0;
         }
     </style>
 </head>
 <body>
     <div class="policy-container">
-        
-        <header style="text-align: center; margin-bottom: 30px;">
-            <div style="display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 16px; background: var(--primary-bg-subtle); color: var(--primary); margin-bottom: 12px;">
-                <span class="material-symbols-outlined" style="font-size: 2.5rem;">policy</span>
+        <header style="text-align: center; margin-bottom: 26px;">
+            <div style="display: inline-flex; align-items: center; justify-content: center; width: 62px; height: 62px; border-radius: 16px; background: var(--primary-bg-subtle); color: var(--primary); margin-bottom: 10px;">
+                <span class="material-symbols-outlined" style="font-size: 2.3rem;">policy</span>
             </div>
-            <h1 style="justify-content: center; font-size: 1.8rem; margin: 0 0 8px 0; color: var(--text-main);">
-                Polityka Prywatności i Ochrona Danych
+            <h1 style="justify-content: center; font-size: 1.65rem; margin: 0 0 6px 0; color: var(--text-main);">
+                Polityka Prywatności — Stacja Alert
             </h1>
-            <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0;">
-                Zasady przetwarzania danych, telemetrii i technologii Offline-First w aplikacji <strong>Asystent Kas Biletowych (AKB)</strong>
+            <p style="margin: 0; color: var(--text-muted); font-size: 0.9rem;">
+                Zasady przetwarzania danych lokalnych i ochrony prywatności
             </p>
         </header>
 
-        <!-- Karta 1: Cel i charakter -->
         <section class="policy-card">
-            <h2><span class="material-symbols-outlined">train</span> 1. Charakter projektu i tożsamość</h2>
+            <h2><span class="material-symbols-outlined">verified_user</span> 1. Brak telemetrii i danych osobowych</h2>
             <p>
-                Aplikacja <strong>Asystent Kas Biletowych (AKB)</strong> jest oddolnym, niezależnym projektem społecznościowym tworzonym przez drużyny konduktorskie dla drużyn konduktorskich.
+                <strong>Stacja Alert</strong> jest niezależną aplikacją pomocniczą dla drużyn pociągowych. Aplikacja <strong>nie zbiera telemetrii</strong>, nie tworzy identyfikatorów śledzących, nie posiada kont użytkowników i nie przesyła danych o Twoim urządzeniu ani aktywności na żadne serwery analityczne.
             </p>
-            <p>
-                Aplikacja <strong>nie jest oficjalnym systemem żadnego przewoźnika kolejowego</strong> (PKP Intercity, Polregio, spółek samorządowych ani PKP PLK S.A.). Dostęp do niej jest całkowicie bezpłatny, pozbawiony reklam i komercyjnych trackerów marketingowych.
-            </p>
-            <p>
-                <strong>Kontakt z zespołem projektu:</strong> <a href="mailto:kontakt.asystentkasbiletowych@gmail.com" style="color: var(--primary); font-weight: bold; text-decoration: underline;">kontakt.asystentkasbiletowych@gmail.com</a>
-            </p>
-        </section>
-
-        <!-- Karta 2: Zakres danych -->
-        <section class="policy-card">
-            <h2><span class="material-symbols-outlined">storage</span> 2. Jakie dane przetwarzamy i dlaczego?</h2>
-            
-            <p><strong>A. Dane ściśle niezbędne (Pamięć podręczna Offline-First)</strong></p>
-            <p>
-                Zgodnie z art. 173 ust. 3 ustawy Prawo Telekomunikacyjne, aplikacja zapisuje w pamięci podręcznej Twojej przeglądarki (technologie <code>localStorage</code> oraz <code>IndexedDB / localForage</code>) zasoby ściśle niezbędne do poprawnego świadczenia usługi:
-            </p>
-            <ul>
-                <li><strong>Baza stacji kolejowych, kas biletowych i rozkładów pociągów:</strong> zapisywana lokalnie, aby aplikacja działała bez zakłóceń w trybie offline w pociągu (brak zasięgu GSM).</li>
-                <li><strong>Preferencje interfejsu:</strong> wybrany motyw graficzny (ciemny/jasny), rozmiar czcionki oraz wybrana sekcja drużyny (DK).</li>
-            </ul>
-
-            <p style="margin-top: 20px;"><strong>B. Dane telemetryczne i diagnostyczne (Opcjonalne – na podstawie Twojej zgody)</strong></p>
-            <p>
-                Jeśli wyrazisz dobrowolną zgodę na telemetrię techniczną, aplikacja przesyła do bezpiecznej bazy w chmurze minimalne pakiety diagnostyczne:
-            </p>
-            <ul>
-                <li><strong>Pseudonimizowany identyfikator terminala (<code>clientId</code>):</strong> losowy ciąg znaków wygenerowany w telefonie, niesłużący do identyfikacji tożsamości użytkownika.</li>
-                <li><strong>Parametry techniczne urządzenia:</strong> system operacyjny, model przeglądarki, rozdzielczość ekranu, tryb instalacji (PWA na ekranie głównym vs przeglądarka) oraz rodzaj połączenia internetowego (Wi-Fi / sieć komórkowa).</li>
-                <li><strong>Znaczniki synchronizacji i logi błędów:</strong> wersja bazy w telefonie, sukces lub błąd pobierania paczek danych oraz znacznik czasu aktualizacji.</li>
-                <li><strong>Wybrana sekcja drużyny (DK):</strong> ogólna informacja o sekcji (np. DK Warszawa, DK Poznań) służąca do analizy stabilności bazy w poszczególnych rejonach kraju.</li>
-            </ul>
-
             <div class="highlight-box">
-                <strong style="color: var(--open); display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-                    <span class="material-symbols-outlined">verified_user</span> Gwarancja braku danych osobowych:
-                </strong>
-                Aplikacja nie gromadzi, nie przetwarza i nie ma dostępu do żadnych danych osobowych, pracowniczych ani prywatnych. Służy wyłącznie jako pomocnicze narzędzie operacyjne do sprawdzania godzin pracy kas biletowych i rozkładów jazdy.
+                <strong style="color: var(--open);">100% prywatności:</strong> jedyne dane opuszczające telefon to opcjonalne, samodzielnie wysłane formularze (zgłoszenie awarii lub zgłoszenie kanału radiowego).
             </div>
         </section>
 
-        <!-- Karta 3: Geolokalizacja GPS -->
         <section class="policy-card">
-            <h2><span class="material-symbols-outlined">my_location</span> 3. Bezpieczeństwo i lokalizacja GPS</h2>
-            <div class="highlight-box" style="border-left-color: var(--primary); background: var(--primary-bg-subtle);">
-                <strong style="color: var(--primary); display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
-                    <span class="material-symbols-outlined">location_off</span> Ważne: Twoja lokalizacja nigdy nie opuszcza Twojego urządzenia!
-                </strong>
-                Funkcja wyszukiwania 5 najbliższych stacji kolejowych przez GPS oraz funkcja lokalizatora pociągu działają <strong>wyłącznie lokalnie w Twojej przeglądarce</strong>. 
-                Współrzędne geograficzne (szerokość i długość) są przetwarzane matematycznie przez algorytm ortodromiczny Haversine'a bezpośrednio w procesorze telefonu i <strong>nigdy nie są przesyłane do serwerów chmurowych, logów telemetrycznych ani osób trzecich</strong>.
-            </div>
-        </section>
-
-        <!-- Karta 4: Podstawy prawne -->
-        <section class="policy-card">
-            <h2><span class="material-symbols-outlined">gavel</span> 4. Podstawy prawne (RODO)</h2>
-            <ul>
-                <li><strong>Zgoda (art. 6 ust. 1 lit. a RODO):</strong> dobrowolna zgoda na zbieranie telemetrii technicznej i diagnostycznej. Brak zgody w żaden sposób nie blokuje ani nie ogranicza działania bazy kas i stacji.</li>
-                <li><strong>Prawnie uzasadniony interes (art. 6 ust. 1 lit. f RODO):</strong> zapewnienie bezpieczeństwa infrastruktury, ochrona przed atakami przeciążeniowymi botów oraz obsługa zgłoszonych awarii aplikacji.</li>
-                <li><strong>Ściśle niezbędne zasoby (art. 173 ust. 3 Prawa Telekomunikacyjnego):</strong> zapis bazy kas w pamięci lokalnej celem umożliwienia pracy offline.</li>
-            </ul>
-        </section>
-
-        <!-- Karta 5: Prawa użytkownika -->
-        <section class="policy-card">
-            <h2><span class="material-symbols-outlined">lock_reset</span> 5. Twoje prawa i wycofanie zgody</h2>
-            <p>Zgodnie z RODO przysługują Ci następujące prawa:</p>
-            <ul>
-                <li><strong>Prawo do wycofania zgody w dowolnym momencie (art. 7 ust. 3 RODO):</strong> Zgodę na przesyłanie danych diagnostycznych możesz w dowolnym momencie wycofać lub włączyć ponownie za pomocą poniższego panelu na tej stronie. Wycofanie zgody nie pociąga za sobą żadnych negatywnych konsekwencji ani ograniczeń w działaniu offline.</li>
-                <li><strong>Prawo do całkowitego usunięcia danych (prawo do bycia zapomnianym – art. 17 RODO):</strong> Kliknięcie przycisku <em>Usuń identyfikator i dane diagnostyczne</em> w poniższym panelu natychmiast i trwale usuwa identyfikator terminala (<code>clientId</code>) oraz kolejkę diagnostyczną z Twojej przeglądarki.</li>
-                <li><strong>Uwaga dotycząca funkcji naprawczej:</strong> Przycisk <em>Twardy Reinstall (Naprawa)</em> w menu bocznym aplikacji służy wyłącznie do technicznego wyczyszczenia i naprawy pamięci podręcznej w razie uszkodzenia bazy i dla zachowania ciągłości wsparcia technicznego zachowuje identyfikator urządzenia.</li>
-                <li><strong>Prawo do skargi:</strong> W razie zastrzeżeń co do przetwarzania danych masz prawo wnieść skargę do organu nadzorczego – Prezesa Urzędu Ochrony Danych Osobowych (UODO).</li>
-            </ul>
-        </section>
-
-        <!-- Karta 6: Panel zarządzania prywatnością -->
-        <section class="policy-card" style="border: 1px solid var(--primary); background: rgba(59, 130, 246, 0.05);">
-            <h2 style="color: var(--primary);"><span class="material-symbols-outlined">tune</span> 6. Panel zarządzania prywatnością na tym urządzeniu</h2>
-            <p style="margin-bottom: 14px;">
-                Poniższy panel umożliwia bezpośrednią kontrolę nad danymi telemetrycznymi zapisanymi w pamięci Twojej przeglądarki:
-            </p>
-
-            <div style="background: rgba(0,0,0,0.2); padding: 14px 16px; border-radius: 10px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                    <span style="font-size: 0.95rem; font-weight: 600;">Status telemetrii diagnostycznej:</span>
-                    <span id="telemetryStatusBadge" class="policy-badge badge-warn">Sprawdzam...</span>
-                </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.88rem; color: var(--text-muted);">
-                    <span>Twój identyfikator urządzenia (clientId):</span>
-                    <code id="clientIdDisplay" style="background: rgba(0,0,0,0.3); padding: 3px 8px; border-radius: 6px; font-family: monospace; color: var(--text-main);">...</code>
-                </div>
-            </div>
-
-            <div style="display: flex; flex-direction: column; gap: 10px;">
-                <button id="btnTogglePolityka" class="btn-sync" onclick="toggleTelemetryInPolicy()" style="margin: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border-radius: 8px; font-weight: 600;">
-                    Przełącz stan telemetrii
-                </button>
-                <button id="btnDeleteDataPolityka" class="btn-sync" onclick="deleteTelemetryDataInPolicy()" style="margin: 0; min-height: 44px; background: var(--closed-bg-subtle); color: var(--closed); border: 1px solid var(--closed); display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border-radius: 8px; font-weight: 600;">
-                    <span class="material-symbols-outlined">delete_forever</span> Usuń identyfikator i dane diagnostyczne (Art. 17 RODO)
-                </button>
-            </div>
-
-            <div id="policyFeedback" style="display: none; margin-top: 14px; font-size: 0.88rem; padding: 10px 14px; border-radius: 8px; line-height: 1.45;"></div>
-        </section>
-
-        <!-- Karta 7: Usługodawcy chmurowi -->
-        <section class="policy-card">
-            <h2><span class="material-symbols-outlined">cloud</span> 7. Infrastruktura i bezpieczeństwo</h2>
+            <h2><span class="material-symbols-outlined">my_location</span> 2. Lokalizacja GPS (wyłącznie lokalnie)</h2>
             <p>
-                Aplikacja korzysta z bezpiecznej infrastruktury chmurowej <strong>Google Firebase</strong> (Google Ireland Limited / Google LLC). Komunikacja jest w całości szyfrowana nowoczesnym protokołem SSL/TLS (HTTPS). Przesyłane logi diagnostyczne podlegają cyklicznej rotacji i są usuwane po upływie okresu retencji technicznej.
+                Dostęp do lokalizacji GPS (w tym w tle) jest wykorzystywany <strong>wyłącznie lokalnie na urządzeniu</strong> do obliczania odległości do najbliższej stacji, wyzwalania alarmów zbliżania (5 km / 500 m) oraz wykrywania zakończenia obsługi na stacji końcowej. Współrzędne GPS nigdy nie opuszczają telefonu.
             </p>
         </section>
 
-        <div style="text-align: center; margin-top: 30px;">
-            <a href="index.html" class="btn-sync" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; max-width: 320px; margin: 0 auto; min-height: 44px;">
-                <span class="material-symbols-outlined">arrow_back</span> Wróć do Asystenta Kas
+        <section class="policy-card">
+            <h2><span class="material-symbols-outlined">database</span> 3. Pamięć lokalna Offline</h2>
+            <ul>
+                <li><strong>Rozkłady jazdy i słownik stacji (GPS / radio):</strong> zapisywane w pamięci telefonu (<code>IndexedDB / localForage</code>), aby aplikacja działała bez zasięgu w pociągu.</li>
+                <li><strong>Ustawienia użytkownika:</strong> aktywna obsługa (OD → DO), preferencje alarmu/TTS/trybu krytycznego, ulubione pociągi, motyw i rozmiar czcionki (<code>localStorage</code>).</li>
+            </ul>
+        </section>
+
+        <section class="policy-card">
+            <h2><span class="material-symbols-outlined">system_update</span> 4. Aktualizacje aplikacji</h2>
+            <p>
+                Aplikacja sprawdza dostępność aktualizacji w publicznym repozytorium <strong>GitHub Releases</strong> (<code>piotrrgw/Stacja-Alert</code>). Zapytania te służą wyłącznie do pobrania manifestu wersji i paczki aktualizacyjnej (OTA lub APK).
+            </p>
+        </section>
+
+        <div style="text-align: center; margin-top: 24px;">
+            <a href="index.html" class="btn-sync" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; max-width: 320px; margin: 0 auto; min-height: 48px;">
+                <span class="material-symbols-outlined">arrow_back</span> Wróć do Stacja Alert
             </a>
         </div>
-
     </div>
-
-    <script>
-        function refreshTelemetryUI() {
-            var consent = localStorage.getItem('AKB_TELEMETRY_CONSENT') === 'true';
-            var cid = localStorage.getItem('AKB_CLIENT_ID');
-            var badge = document.getElementById('telemetryStatusBadge');
-            var cidEl = document.getElementById('clientIdDisplay');
-            var toggleBtn = document.getElementById('btnTogglePolityka');
-            
-            if (badge) {
-                if (consent) {
-                    badge.className = 'policy-badge badge-success';
-                    badge.innerHTML = '\x3Cspan class="material-symbols-outlined" style="font-size:1rem;"\x3Echeck_circle\x3C/span\x3E Włączona (Aktywna)';
-                } else {
-                    badge.className = 'policy-badge badge-warn';
-                    badge.innerHTML = '\x3Cspan class="material-symbols-outlined" style="font-size:1rem;"\x3Ecancel\x3C/span\x3E Wyłączona';
-                }
-            }
-            if (cidEl) {
-                cidEl.innerText = cid || 'Brak (usunięty lub nieutworzony)';
-            }
-            if (toggleBtn) {
-                if (consent) {
-                    toggleBtn.style.background = 'var(--closed-bg-subtle)';
-                    toggleBtn.style.color = 'var(--closed)';
-                    toggleBtn.style.border = '1px solid var(--closed)';
-                    toggleBtn.innerHTML = '\x3Cspan class="material-symbols-outlined"\x3Eblock\x3C/span\x3E Wyłącz telemetrię diagnostyczną';
-                } else {
-                    toggleBtn.style.background = 'var(--open)';
-                    toggleBtn.style.color = '#ffffff';
-                    toggleBtn.style.border = 'none';
-                    toggleBtn.innerHTML = '\x3Cspan class="material-symbols-outlined"\x3Echeck_circle\x3C/span\x3E Włącz telemetrię diagnostyczną';
-                }
-            }
-        }
-
-        function showFeedback(msg, isSuccess) {
-            var fb = document.getElementById('policyFeedback');
-            if (!fb) return;
-            fb.style.display = 'block';
-            if (isSuccess) {
-                fb.style.background = 'rgba(16, 185, 129, 0.15)';
-                fb.style.color = 'var(--open)';
-                fb.style.border = '1px solid var(--open)';
-            } else {
-                fb.style.background = 'rgba(239, 68, 68, 0.15)';
-                fb.style.color = 'var(--closed)';
-                fb.style.border = '1px solid var(--closed)';
-            }
-            fb.innerHTML = msg;
-            setTimeout(function() {
-                if (fb) fb.style.display = 'none';
-            }, 6000);
-        }
-
-        function toggleTelemetryInPolicy() {
-            var current = localStorage.getItem('AKB_TELEMETRY_CONSENT') === 'true';
-            if (current) {
-                localStorage.setItem('AKB_TELEMETRY_CONSENT', 'false');
-                localStorage.removeItem('AKB_TELEMETRY_QUEUE');
-                refreshTelemetryUI();
-                showFeedback('Telemetria diagnostyczna została wyłączona. Żadne logi nie będą przesyłane.', false);
-            } else {
-                localStorage.setItem('AKB_TELEMETRY_CONSENT', 'true');
-                if (!localStorage.getItem('AKB_CLIENT_ID')) {
-                    var newCid = 'akb-' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
-                    localStorage.setItem('AKB_CLIENT_ID', newCid);
-                }
-                refreshTelemetryUI();
-                showFeedback('Telemetria diagnostyczna została włączona. Dziękujemy za pomoc w rozwoju aplikacji!', true);
-            }
-        }
-
-        function deleteTelemetryDataInPolicy() {
-            if (!confirm('Czy na pewno chcesz usunąć identyfikator urządzenia i wycofać zgodę na telemetrię?\n\nZ pamięci przeglądarki zostanie trwale skasowany identyfikator terminala (clientId) oraz kolejka logów.')) {
-                return;
-            }
-            localStorage.removeItem('AKB_CLIENT_ID');
-            localStorage.setItem('AKB_TELEMETRY_CONSENT', 'false');
-            localStorage.removeItem('AKB_TELEMETRY_QUEUE');
-            refreshTelemetryUI();
-            showFeedback('Twój identyfikator urządzenia oraz kolejka logów zostały trwale usunięte z pamięci przeglądarki (Art. 17 RODO).', true);
-        }
-
-        document.addEventListener('DOMContentLoaded', refreshTelemetryUI);
-    </script>
 </body>
 </html>
