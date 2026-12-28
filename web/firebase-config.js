@@ -1,6 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 // ==========================================
 // 0. DEDYKOWANY PROJEKT STACJA ALERT (stacja-alert)
@@ -33,7 +32,6 @@ const primaryConfig = {
 };
 const app = initializeApp(primaryConfig, 'akbMetaApp');
 export const db = getFirestore(app);
-export const auth = getAuth(app);
 
 // ==========================================
 // 2. BAZA POCIĄGÓW (trasy-ic — tylko odczyt rozkładów i rezerwacji)
@@ -49,7 +47,6 @@ const trainsConfig = {
 };
 const trainsApp = initializeApp(trainsConfig, 'trainsApp');
 export const trainsDb = getFirestore(trainsApp);
-export const trainsAuth = getAuth(trainsApp);
 
 // ==========================================
 // 3. BAZA SŁOWNIKA STACJI GPS / RADIO (akb-data — tylko odczyt stations_dict)
@@ -64,7 +61,6 @@ const publicConfig = {
 };
 const publicApp = initializeApp(publicConfig, 'publicApp');
 export const publicDb = getFirestore(publicApp);
-export const publicAuth = getAuth(publicApp);
 
 // ==========================================
 // 4. BAZA OPÓŹNIEŃ POCIĄGÓW (train-delay-ic — tylko odczyt LIVE delays)

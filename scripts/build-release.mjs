@@ -17,9 +17,10 @@ function readEnvMeta() {
     const buildMatch = text.match(/APP_BUILD\s*=\s*["']?(\d+)["']?/);
     const nativeMatch = text.match(/NATIVE_VERSION_CODE\s*=\s*(\d+)/);
     const repoMatch = text.match(/GITHUB_REPO\s*=\s*["']([^"']+)["']/);
+    const rawTag = verMatch ? verMatch[1].trim() : 'v1.0.0-BETA';
     return {
-        versionTag: verMatch ? verMatch[1] : 'v1.0.0',
-        versionClean: verMatch ? verMatch[1].replace(/^[vV]/, '') : '1.0.0',
+        versionTag: rawTag,
+        versionClean: rawTag.replace(/^[vV]/, '').replace(/\s+/g, '-'),
         build: buildMatch ? parseInt(buildMatch[1], 10) : 1,
         minNativeVersionCode: nativeMatch ? parseInt(nativeMatch[1], 10) : 1,
         githubRepo: repoMatch ? repoMatch[1] : 'piotrrgw/Stacja-Alert'

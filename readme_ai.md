@@ -29,13 +29,15 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
 ## 3. Warstwa natywna Android (`android/app/src/main/java/pl/stacjaalert/app/`)
 - **`MainActivity.java`**: rejestruje pluginy `StationTrackingPlugin` i `AppUpdaterPlugin`, ładuje aktywną paczkę OTA (`AppUpdaterPlugin.resolveOtaServerPath(this)` → `bridge.setServerBasePath(...)`) i automatycznie autoryzuje geolokalizację WebView dla `https://localhost/`.
 - **`StationTrackingService.java`**: usługa pierwszoplanowa (`foregroundServiceType="location"`) śledząca odcinek obsługi `[fromStation..toStation]`:
-  - **6 kanałów powiadomień:** `stacja_tracking_v2`, `stacja_approach_critical_v2` (`USAGE_ALARM` + `setBypassDnd(true)`), `stacja_approach_normal_v2`, `stacja_arrival_critical_v2` (`USAGE_ALARM` + `setBypassDnd(true)`), `stacja_arrival_normal_v2`, `stacja_duty_done_v2`.
-  - **Alarm zbliżania (min(5 km, 50% szlaku)):** 3× gong (`akb_ding_dong_3x.wav`) + polski offline TTS (`StationTtsSpeaker`).
-  - **Gong wjazdu (≤ 500 m):** 2× gong (`akb_station_arrival.wav`), bez TTS, pomija stację startową (`origin`) tuż po rozpoczęciu.
+  - **6 kanałów powiadomień:** `stacja_alert_tracking_v1`, `stacja_alert_approach_critical_v1` (`USAGE_ALARM` + `setBypassDnd(true)`), `stacja_alert_approach_normal_v1`, `stacja_alert_arrival_critical_v1` (`USAGE_ALARM` + `setBypassDnd(true)`), `stacja_alert_arrival_normal_v1`, `stacja_alert_duty_done_v1`.
+  - **Pełna zgodność z Android 8–16 (`targetSdk 36`):** weryfikacja uprawnień lokalizacji przed `startForeground` oraz bezwarunkowe wywołanie `startForegroundSafely` dla każdego `ACTION_START` (także przy aktualizacji trwającej obsługi `sameDuty`, bez ryzyka `ForegroundServiceDidNotStartInTimeException`).
+  - **Oszczędzanie baterii i filtracja GPS:** adaptacyjny `PARTIAL_WAKE_LOCK` (zwalniany na otwartym szlaku `> 3 km` od stacji DO przy aktywnym wyjątku optymalizacji baterii, utrzymywany w strefie końcowej `≤ 3 km` / pod dachem dworca oraz podczas zapytań PLK REST), throttling cichych aktualizacji powiadomienia paska/ekranu blokady (`≥ 8 s`, natychmiast przy zmianie stacji/szlaku), odrzucanie skoków BTS o niskiej dokładności (`> 1200 m` na szlaku, `> 350 m` dla wjazdu 500 m) oraz trwała blokada gongu wjazdu na stacji początkowej `OD`.
+  - **Alarm zbliżania (min(5 km, 50% szlaku)):** 3× gong (`akb_ding_dong_3x.wav`) + polski offline TTS (`StationTtsSpeaker` z krótkim 15-sekundowym `WakeLock` gwarantującym punktualny odczyt przy wygaszonym ekranie).
+  - **Gong wjazdu (≤ 500 m):** 2× gong (`akb_station_arrival.wav`), bez TTS, pomija stację startową (`origin`) przez cały pobyt na stacji początkowej.
   - **Hybrydowe zakończenie obsługi na stacji DO:**
-    1. *GPS + PLK:* pobyt w promieniu ≤ 500 m od stacji DO przez ≥ 75 s z potwierdzeniem `aa`/`ad`/`completed` w PLK.
-    2. *PLK-only:* potwierdzony `actualDeparture` (`ad`) na stacji DO, `completed` lub `actualArrival` na stacji końcowej + 6 min.
-    3. *GPS-only (offline):* pobyt ≤ 500 m przez ≥ 5 min (lub odjazd po postoju ≥ 90 s).
+    1. *GPS + PLK:* pobyt w promieniu ≤ 500 m od stacji DO przez ≥ 75 s z potwierdzeniem `cf == 1` (`aa`/`ad`/`completed`) w PLK.
+    2. *PLK-only:* potwierdzony (`cf == 1`) `actualDeparture` (`ad`) na stacji DO, `completed` (+90 s) lub `actualArrival` na stacji końcowej + 6 min (z pełną obsługą numerów łamanych np. `18104/5`, bliźniaków parzystości `2n ↔ 2n+1` oraz kanonicznej normalizacji skrótów nazw stacji `CENTR.`, `GŁ.`, `WSCH.`, `ZACH.`, `FABR.`, `KAL.`).
+    3. *GPS-only (offline):* pobyt ≤ 500 m przez ≥ 5 min (lub odjazd po postoju).
     4. *Ręczne 1-klik:* przycisk akcji **„Zakończ obsługę teraz”** na powiadomieniu wjazdu w stacji DO.
   - Lekki odczyt Firestore REST (`train-delay-ic/delays_live/{date}_{bucket}`) wykonywany wyłącznie gdy dystans do stacji DO ≤ 15 km lub ≤ 10 min przed planowym przyjazdem (maks. raz na 90 s).
 - **`StationTtsSpeaker.java`**: polski syntezator mowy offline z rozwijaniem skrótów kolejowych (`WARSZAWA CENTR.` → `Warszawa Centralna`, `GŁ.`, `ZACH.`, `WSCH.`, `OS.`, `PŁD.`, `PŁN.`) oraz trybem krytycznym (`USAGE_ALARM` / `STREAM_ALARM`, pomija aktywne połączenia telefoniczne).
@@ -46,13 +48,15 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
   - **APK:** pobiera `StacjaAlert-vX.Y.Z-bN.apk`, sprawdza `canRequestPackageInstalls()` i otwiera instalator przez `FileProvider`.
 
 ## 4. Warstwa webowa (`web/`)
-- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.6"`, `APP_BUILD="7"`, `NATIVE_VERSION_CODE=3`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
-- `web/js/beta_logger.js`: moduł diagnostyczny BETA (`window.StacjaBetaLog`) łączący zdarzenia JS + natywny `BetaLogStore` i wysyłający paczki JSON do `stacja-alert/beta_logs` (co 10 min, przy błędach, po zakończeniu obsługi i powrocie online).
+- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.7-BETA"`, `APP_BUILD="8"`, `NATIVE_VERSION_CODE=4`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
+- `web/firebase-config.js`: lekka inicjalizacja wyłącznie instancji Firestore (`stacjaDb`, `db`, `trainsDb`, `publicDb`, `delayDb`) bez `firebase-auth.js` w kliencie (mniejsza paczka APK/OTA o ~147 KB i brak bezczynnych połączeń IndexedDB Auth).
+- `web/js/beta_logger.js`: moduł diagnostyczny BETA (`window.StacjaBetaLog`) łączący zdarzenia JS + natywny `BetaLogStore` i wysyłający paczki JSON do `stacja-alert/beta_logs` (co 10 min gdy aplikacja widoczna, przy błędach, po zakończeniu obsługi i powrocie online).
 - `web/index.html` + `web/js/index.js` + `web/css/index.css`:
   - Ekran startowy **Konfiguracja obsługi (`#dutySetupPanel`)** gdy brak aktywnej obsługi w `SA_ACTIVE_DUTY_V1`.
-  - Bezpośredni widok trasy + `#activeDutyBanner` (odcinek `OD → DO`, przełącznik pełnej trasy, przycisk zakończenia) gdy obsługa jest aktywna.
+  - Bezpośredni widok trasy + `#activeDutyBanner` (odcinek `OD → DO`, przełącznik pełnej trasy, przycisk zakończenia) gdy obsługa jest aktywna, z jednolitym kluczem alertów (`trainKey`), indeksem słownika stacji `O(1)` (`_getStationDictIndex`) i brakiem duplikacji gongów/TTS między WebView a usługą natywną.
+  - Optymalizacja baterii i GPU w WebView: automatyczne wstrzymywanie interwałów (`_zegarInterval`, `_trainRefreshInterval`, `_bgSyncInterval`) oraz animacji CSS (`html[data-page-hidden="true"]`, kompozycja sieci trakcyjnej na GPU przez `translate3d`) po przejściu aplikacji w tło.
   - Baner i modal **Uprawnienia i gotowość (`#permissionsReadinessBanner` / `#permissionsModal`)** z odświeżaniem przy powrocie z ustawień Androida.
-- `web/js/native_bridge.js`: eksponuje `window.StacjaNative` (oraz alias `window.AkbNative`).
+- `web/js/native_bridge.js`: eksponuje `window.StacjaNative` (oraz alias `window.AkbNative`) z domeną produkcyjną `https://stacja-alert.web.app`.
 - `web/js/app_updater.js`: obsługa sprawdzania i uruchamiania aktualizacji OTA/APK z GitHub Releases.
 - `web/history.html` + `web/js/history.js`: archiwalne wykonanie i statystyki pociągów.
 

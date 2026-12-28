@@ -7,7 +7,7 @@
 // - przyciskiem Wstecz, Chrome Custom Tabs, StatusBar / SystemBars i SplashScreen.
 // =============================================================================
 
-const PRODUCTION_WEB_ORIGIN = 'https://asystent-kas-biletowych.web.app';
+const PRODUCTION_WEB_ORIGIN = 'https://stacja-alert.web.app';
 const TTS_ENABLED_STORAGE_KEY = 'SA_TTS_APPROACH_ENABLED';
 const CRITICAL_MODE_STORAGE_KEY = 'SA_CRITICAL_ALERTS_MODE';
 

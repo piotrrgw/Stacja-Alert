@@ -254,7 +254,7 @@ export async function checkAndUpdateApp(options) {
         if (!checkRes || !checkRes.ok) {
             const errCode = (checkRes && checkRes.error) ? String(checkRes.error) : 'Błąd sieci';
             if (errCode.indexOf('404') !== -1) {
-                showUpdaterToast('Masz najnowszą wersję (' + (window.APP_VERSION || 'v1.0.0') + ' • brak nowszego wydania na GitHub).', 'success');
+                showUpdaterToast('Masz najnowszą wersję (' + (window.APP_VERSION || 'v1.0.7-BETA') + ' • brak nowszego wydania na GitHub).', 'success');
             } else {
                 showUpdaterToast('Nie udało się sprawdzić aktualizacji GitHub (' + errCode + ').', 'warning');
             }
@@ -262,7 +262,7 @@ export async function checkAndUpdateApp(options) {
         }
 
         if (!checkRes.hasUpdate) {
-            showUpdaterToast('Masz najnowszą wersję Stacja Alert (' + (window.APP_VERSION || 'v1.0.0') + ', build ' + curBuild + ').', 'success');
+            showUpdaterToast('Masz najnowszą wersję Stacja Alert (' + (window.APP_VERSION || 'v1.0.7-BETA') + ', build ' + curBuild + ').', 'success');
             const banner = document.getElementById('updateBanner');
             if (banner) banner.style.display = 'none';
             return;

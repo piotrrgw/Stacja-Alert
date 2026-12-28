@@ -133,7 +133,7 @@ let _calIsOpen = false;
 let _currentSelectedVariantId = '';
 let _currentMapExpanded = false;
 let _isApplyingUrlState = false;
-const DEFAULT_HISTORY_PAGE_TITLE = 'Historia Wykonania Pociągów - Asystent Kas Biletowych';
+const DEFAULT_HISTORY_PAGE_TITLE = 'Historia Wykonania Pociągów - Stacja Alert';
 
 const PL_MONTH_NAMES = [
     'Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',

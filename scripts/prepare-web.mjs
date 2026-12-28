@@ -40,10 +40,11 @@ function copyOfflineVendor(destDir) {
     const vendorDest = path.join(destDir, 'vendor');
     ensureDir(vendorDest);
 
-    // 1. Firebase 10.12.2 ESM (z lokalnym przepisaniem wewnętrznych referencji do firebase-app.js)
+    // 1. Firebase 10.12.2 ESM (z lokalnym przepisaniem wewnętrznych referencji do firebase-app.js;
+    //    aplikacja kliencka nie używa Firebase Auth, co oszczędza ~147 KB w APK/OTA i eliminuje 3 instancje IndexedDB Auth)
     const fbDest = path.join(vendorDest, 'firebase');
     ensureDir(fbDest);
-    for (const fn of ['firebase-app.js', 'firebase-firestore.js', 'firebase-auth.js']) {
+    for (const fn of ['firebase-app.js', 'firebase-firestore.js']) {
         const src = path.join(VENDOR_DIR, 'firebase', fn);
         if (!fs.existsSync(src)) {
             throw new Error(`Brak pliku vendor: ${src}`);

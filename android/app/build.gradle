@@ -9,7 +9,7 @@ def readEnvJsMeta = {
         def text = envFile.getText("UTF-8")
         def mVer = (text =~ /APP_VERSION\s*=\s*["']([^"']+)["']/)
         if (mVer.find()) {
-            ver = mVer.group(1).replaceFirst(/^[vV]/, "")
+            ver = mVer.group(1).trim().replaceFirst(/^[vV]/, "").replaceAll(/\s+/, "-")
         }
         def mBuild = (text =~ /APP_BUILD\s*=\s*["']?(\d+)["']?/)
         if (mBuild.find()) {

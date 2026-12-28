@@ -1,7 +1,7 @@
 window.renderFooter = () => {
     const footerElements = document.querySelectorAll('footer');
     const appName = window.APP_NAME || "Stacja Alert";
-    const appVersion = window.APP_VERSION || "v1.0.0";
+    const appVersion = window.APP_VERSION || "v1.0.7-BETA";
     const appBuild = window.APP_BUILD ? (" (build " + window.APP_BUILD + ")") : "";
     const appBirthDate = window.APP_BIRTH_DATE || "11.11.2025 12:23";
     const creators = "Piotr M, Thundo, Alan (Gemini)";

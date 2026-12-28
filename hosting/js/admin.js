@@ -65,6 +65,7 @@ const state = {
         disableTelemetry: false,
         betaLogsEnabled: true,
         betaLogsMinLevel: "info",
+        betaDebugClients: [],
         announcements: []
     },
     admins: []
@@ -828,6 +829,7 @@ async function loadSystemConfig() {
             disableTelemetry: Boolean(d.disableTelemetry),
             betaLogsEnabled: d.betaLogsEnabled !== false,
             betaLogsMinLevel: (d.betaLogsMinLevel === "warn" || d.betaLogsMinLevel === "error") ? d.betaLogsMinLevel : "info",
+            betaDebugClients: Array.isArray(d.betaDebugClients) ? d.betaDebugClients.slice(0, 30) : [],
             announcements: Array.isArray(d.announcements) ? d.announcements : []
         };
     } else {
@@ -837,6 +839,7 @@ async function loadSystemConfig() {
             disableTelemetry: false,
             betaLogsEnabled: true,
             betaLogsMinLevel: "info",
+            betaDebugClients: [],
             announcements: []
         };
     }
@@ -912,6 +915,12 @@ async function saveSystemConfigToFirestore() {
         updatedAt: serverTimestamp(),
         updatedBy: String((state.user && state.user.email) || "").slice(0, 160)
     };
+    if (Array.isArray(state.systemConfig.betaDebugClients) && state.systemConfig.betaDebugClients.length > 0) {
+        payload.betaDebugClients = state.systemConfig.betaDebugClients
+            .map(function(x) { return String(x || "").trim(); })
+            .filter(Boolean)
+            .slice(0, 30);
+    }
     await setDoc(doc(db, "system", "config"), payload);
     state.systemConfig.maintenanceMode = payload.maintenanceMode;
     state.systemConfig.maintenanceMessage = payload.maintenanceMessage;

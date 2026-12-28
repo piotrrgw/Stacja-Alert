@@ -97,7 +97,6 @@
 body { 
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     background: var(--bg-gradient); 
-    background-attachment: fixed;
     color: var(--text); 
     margin: 0; 
     position: relative;
@@ -164,6 +163,13 @@ html[data-theme="light"]:not([data-mourning="true"]):not([data-seasonal="off"]) 
 
 @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(-360deg); } }
 .spin { animation: spin 1s linear infinite; display: inline-block; }
+
+/* Oszczędzanie baterii i GPU: całkowite wstrzymanie animacji CSS gdy ekran jest wygaszony / aplikacja w tle */
+html[data-page-hidden="true"] *,
+html[data-page-hidden="true"] *::before,
+html[data-page-hidden="true"] *::after {
+    animation-play-state: paused !important;
+}
 
 .container { max-width: 800px; margin: 0 auto; width: 100%; flex: 1; }
 
@@ -2661,11 +2667,11 @@ body.has-sticky-train-bar #stationApproachToast {
     pointer-events: none;
 }
 
-/* Ciągła sieć trakcyjna (przewód jezdny + lina nośna + wieszaki) na wysokości izolatora słupa */
+/* Ciągła sieć trakcyjna (przewód jezdny + lina nośna + wieszaki) na wysokości izolatora słupa — kompozycja 100% GPU (translate3d zamiast kosztownego CPU background-position) */
 .scenery-catenary-wire {
     position: absolute;
     left: 0;
-    right: 0;
+    width: calc(100% + 23px);
     bottom: 41.5px;
     height: 8px;
     pointer-events: none;
@@ -2679,6 +2685,7 @@ body.has-sticky-train-bar #stationApproachToast {
         rgba(148, 163, 184, 0.38) 23px
     );
     background-size: 23px 100%;
+    will-change: transform;
     animation: catenaryDropperScroll 0.28s linear infinite;
 }
 [data-theme="dark"] .scenery-catenary-wire {
@@ -2686,8 +2693,8 @@ body.has-sticky-train-bar #stationApproachToast {
     border-top-color: rgba(148, 163, 184, 0.42);
 }
 @keyframes catenaryDropperScroll {
-    0% { background-position: 0 0; }
-    100% { background-position: -23px 0; }
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-23px, 0, 0); }
 }
 
 /* Niesynchroniczne, zróżnicowane okresy sprawiają, że krajobraz nigdy nie powtarza się w tym samym rytmie */

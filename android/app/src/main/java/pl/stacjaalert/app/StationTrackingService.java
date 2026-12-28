@@ -30,6 +30,7 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -38,6 +39,8 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -88,8 +91,14 @@ public class StationTrackingService extends Service {
 
     private static final double STATION_PROXIMITY_KM = 0.85;
     private static final double STATION_ARRIVAL_KM = 0.50;
+    private static final float MAX_ARRIVAL_ACCURACY_M = 350.0f;
+    private static final float MAX_APPROACH_ACCURACY_M = 1200.0f;
     private static final double KM_PER_DEG = 111.32;
     private static final long MAX_WAKELOCK_MS = 12L * 60L * 60L * 1000L;
+    private static final long END_ZONE_WAKELOCK_MS = 10L * 60L * 1000L;
+    private static final long PLK_HTTP_WAKELOCK_MS = 15_000L;
+    private static final long NOTIF_MIN_UPDATE_INTERVAL_MS = 8_000L;
+    private static final Pattern FIRST_DIGITS_PATTERN = Pattern.compile("(\\d+)");
     public static final long TTS_DELAY_AFTER_APPROACH_CHIME_MS = 2700L;
 
     // Progi hybrydowego wykrywania zakończenia obsługi
@@ -354,6 +363,7 @@ public class StationTrackingService extends Service {
 
     private LocationManager locationManager;
     private PowerManager.WakeLock wakeLock;
+    private PowerManager.WakeLock plkWakeLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService plkExecutor = Executors.newSingleThreadExecutor();
     private boolean gpsRegistered = false;
@@ -426,6 +436,9 @@ public class StationTrackingService extends Service {
     private long lastPlkVetoLogMs = 0L;
     private boolean gpsStaleLogged = false;
     private String lastNotifSignature = "";
+    private String lastNotifStateKey = "";
+    private long lastNotifUpdateMs = 0L;
+    private Notification lastTrackingNotification = null;
 
     private final Runnable hybridHeartbeatRunnable = new Runnable() {
         @Override
@@ -568,7 +581,15 @@ public class StationTrackingService extends Service {
             return START_STICKY;
         }
 
-        // ACTION_START
+        // ACTION_START — sprawdź uprawnienia lokalizacji zanim wywołamy startForeground (wymóg Android 14+ targetSdk 34+)
+        boolean hasFinePerm = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean hasCoarsePerm = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        if (!hasFinePerm && !hasCoarsePerm) {
+            BetaLogStore.log(this, "error", "gps", "gps_no_permission_on_start", null);
+            stopTrackingAndSelf(true);
+            return START_NOT_STICKY;
+        }
+
         String nextLabel = intent.getStringExtra(EXTRA_TRAIN_LABEL);
         String nextKey = intent.getStringExtra(EXTRA_TRAIN_KEY);
         String nextNum = intent.getStringExtra(EXTRA_TRAIN_NUMBER);
@@ -598,6 +619,10 @@ public class StationTrackingService extends Service {
             lastFixLat = Double.NaN;
             lastFixLng = Double.NaN;
             lastFixTimeMs = 0L;
+            lastNotifSignature = "";
+            lastNotifStateKey = "";
+            lastNotifUpdateMs = 0L;
+            lastTrackingNotification = null;
             clearLastCompletedDuty();
         }
 
@@ -625,11 +650,16 @@ public class StationTrackingService extends Service {
             StationTtsSpeaker.warmup(this);
         }
 
-        if (!sameDuty || lastKnownFix == null) {
-            String def = buildDefaultStatusText();
-            startForegroundSafely(buildTrackingNotification(buildTrackingTitle(""), def, def));
+        // KRYTYCZNE Android 8+: każde wywołanie ContextCompat.startForegroundService() MUSI zakończyć się
+        // wywołaniem startForeground() w onStartCommand — nawet przy aktualizacji tej samej obsługi (sameDuty).
+        Notification fgNotif = (sameDuty && lastTrackingNotification != null)
+            ? lastTrackingNotification
+            : buildTrackingNotification(buildTrackingTitle(""), buildDefaultStatusText(), buildDefaultStatusText());
+        if (!startForegroundSafely(fgNotif)) {
+            stopTrackingAndSelf(true);
+            return START_NOT_STICKY;
         }
-        acquireWakeLockSafely();
+        syncAdaptiveWakeLock(Double.NaN);
         startLocationUpdates();
 
         try {
@@ -672,15 +702,50 @@ public class StationTrackingService extends Service {
         lastKnownDistToDutyEndMs = 0L;
     }
 
-    private void startForegroundSafely(Notification notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID_TRACKING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
-        } else {
-            startForeground(NOTIFICATION_ID_TRACKING, notification);
+    private boolean startForegroundSafely(Notification notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID_TRACKING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            } else {
+                startForeground(NOTIFICATION_ID_TRACKING, notification);
+            }
+            return true;
+        } catch (Exception e) {
+            try {
+                BetaLogStore.log(this, "error", "sys", "start_foreground_failed", new JSONObject().put("msg", String.valueOf(e.getMessage())));
+            } catch (Exception ignored) {}
+            return false;
         }
     }
 
-    private void acquireWakeLockSafely() {
+    private boolean isBatteryOptimizationIgnored() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Adaptacyjne zarządzanie WakeLockiem dla oszczędności baterii:
+     * - Gdy aplikacja ma wyjątek optymalizacji baterii i pociąg jedzie na otwartym szlaku (> 3 km od stacji DO),
+     *   zwalniamy ciągły PARTIAL_WAKE_LOCK — procesor śpi pomiędzy sprzętowymi przerwaniami GNSS co 4 s.
+     * - W strefie końcowej (<= 3 km od stacji DO lub po wjeździe <= 500 m, np. pod dachem dworca bez GPS)
+     *   oraz gdy użytkownik nie wyłączył optymalizacji baterii, utrzymujemy WakeLock dla niezawodnych timerów.
+     */
+    private void syncAdaptiveWakeLock(double distToEndKm) {
+        boolean inFinalZone = arrivedAtDutyEnd || (!Double.isNaN(distToEndKm) && distToEndKm <= 3.0);
+        boolean needsContinuousGuard = !isBatteryOptimizationIgnored();
+        if (inFinalZone || needsContinuousGuard) {
+            acquireWakeLockSafely(inFinalZone ? END_ZONE_WAKELOCK_MS : MAX_WAKELOCK_MS);
+        } else {
+            releaseWakeLockSafely();
+        }
+    }
+
+    private void acquireWakeLockSafely(long timeoutMs) {
         try {
             if (wakeLock == null) {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -690,7 +755,7 @@ public class StationTrackingService extends Service {
                 }
             }
             if (wakeLock != null && !wakeLock.isHeld()) {
-                wakeLock.acquire(MAX_WAKELOCK_MS);
+                wakeLock.acquire(timeoutMs);
             }
         } catch (Exception ignored) {}
     }
@@ -699,6 +764,29 @@ public class StationTrackingService extends Service {
         try {
             if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void acquirePlkWakeLockSafely() {
+        try {
+            if (plkWakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    plkWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StacjaAlert:PlkPollWakeLock");
+                    plkWakeLock.setReferenceCounted(false);
+                }
+            }
+            if (plkWakeLock != null) {
+                plkWakeLock.acquire(PLK_HTTP_WAKELOCK_MS);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void releasePlkWakeLockSafely() {
+        try {
+            if (plkWakeLock != null && plkWakeLock.isHeld()) {
+                plkWakeLock.release();
             }
         } catch (Exception ignored) {}
     }
@@ -727,7 +815,7 @@ public class StationTrackingService extends Service {
         try {
             netEnabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
             if (netEnabled) {
-                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 10000L, 50.0f, networkListener, Looper.getMainLooper());
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 15000L, 75.0f, networkListener, Looper.getMainLooper());
             }
         } catch (Exception e) {
             try { BetaLogStore.log(this, "warn", "gps", "net_register_err", new JSONObject().put("msg", String.valueOf(e.getMessage()))); } catch (Exception ignored) {}
@@ -840,10 +928,14 @@ public class StationTrackingService extends Service {
         activeFromStation = "";
         activeToStation = "";
         lastNotifSignature = "";
+        lastNotifStateKey = "";
+        lastNotifUpdateMs = 0L;
+        lastTrackingNotification = null;
         initialFixProcessed = false;
         mainHandler.removeCallbacks(hybridHeartbeatRunnable);
         stopLocationUpdates();
         releaseWakeLockSafely();
+        releasePlkWakeLockSafely();
         StationTtsSpeaker.cancelPending();
         cancelStationAlertNotification();
         cancelStationArrivalNotification();
@@ -872,6 +964,7 @@ public class StationTrackingService extends Service {
         mainHandler.removeCallbacks(hybridHeartbeatRunnable);
         stopLocationUpdates();
         releaseWakeLockSafely();
+        releasePlkWakeLockSafely();
         StationTtsSpeaker.cancelPending();
         plkExecutor.shutdownNow();
         super.onDestroy();
@@ -975,8 +1068,15 @@ public class StationTrackingService extends Service {
 
         if (stops.isEmpty()) {
             String msg = "Aktywny GPS w tle" + (alertsEnabled ? " • Alarm WŁ." : "");
-            updateTrackingNotification(title, msg, msg);
+            updateTrackingNotification(title, msg, msg, "empty");
             saveLastFix(userLat, userLng);
+            return;
+        }
+
+        // Odrzuć skrajnie niedokładne skoki z masztów GSM (> 1200 m), jeśli mieliśmy niedawno lepszy odczyt (< 2 min),
+        // aby w tunelu lub przy zmianie BTS nie wyzwolić fałszywego alarmu 5 km ani fałszywego wjazdu.
+        float fixAccuracyM = loc.hasAccuracy() ? loc.getAccuracy() : -1.0f;
+        if (fixAccuracyM > MAX_APPROACH_ACCURACY_M && lastFixTimeMs > 0L && (nowMs - lastFixTimeMs) < 120_000L) {
             return;
         }
 
@@ -1000,27 +1100,39 @@ public class StationTrackingService extends Service {
         }
 
         double distToDutyEnd = dists[stops.size() - 1];
+        syncAdaptiveWakeLock(distToDutyEnd);
 
-        // Ochrona stacji początkowej: nie graj gongu przyjazdowego na stacji, z której dopiero ruszamy
+        // Ochrona stacji początkowej: nigdy nie graj gongu przyjazdowego na stacji początkowej obsługi (indeks 0 przy >= 2 stacjach)
+        // ani na pierwszej próbce po starcie usługi.
         boolean wasInitialFix = !initialFixProcessed;
         initialFixProcessed = true;
+        if (stops.size() >= 2) {
+            String originKey = trainKey + "_" + stops.get(0).name.toUpperCase(Locale.ROOT).trim();
+            arrivedStations.add(originKey);
+            if (!normalizeStationName(stops.get(0).name).equals(normalizeStationName(stops.get(stops.size() - 1).name))) {
+                alertedStations.add(originKey);
+            }
+        }
         if (wasInitialFix && minDist <= STATION_ARRIVAL_KM) {
             String initArrivalKey = trainKey + "_" + stops.get(closestIdx).name.toUpperCase(Locale.ROOT).trim();
             arrivedStations.add(initArrivalKey);
         }
 
         Locale plLocale = Locale.forLanguageTag("pl");
+        boolean isOriginDepartureStop = (closestIdx == 0 && stops.size() >= 2);
+        boolean accuracyReliableForArrival = (fixAccuracyM <= 0.0f || fixAccuracyM <= MAX_ARRIVAL_ACCURACY_M);
 
         // 3. Postój / wjazd w obrębie stacji (<= 0.85 km)
         if (minDist <= STATION_PROXIMITY_KM || stops.size() < 2) {
             StopPoint st = stops.get(closestIdx);
-            boolean atDutyEnd = isDutyEndStop(st);
+            boolean atDutyEnd = isDutyEndStop(st) && !isOriginDepartureStop;
             cancelStationAlertNotification();
 
-            if (minDist <= STATION_ARRIVAL_KM) {
+            if (minDist <= STATION_ARRIVAL_KM && accuracyReliableForArrival && !isOriginDepartureStop) {
                 if (atDutyEnd && !arrivedAtDutyEnd && (!wasInitialFix || stops.size() == 1)) {
                     arrivedAtDutyEnd = true;
                     arrivedAtDutyEndMs = System.currentTimeMillis();
+                    syncAdaptiveWakeLock(distToDutyEnd);
                 }
 
                 if (alertsEnabled) {
@@ -1064,7 +1176,7 @@ public class StationTrackingService extends Service {
                 shortText = String.format(plLocale, "Stacja końcowa obsługi: %s (%.1f km)", st.name, minDist);
                 bigText = shortText;
             }
-            updateTrackingNotification(title, shortText, bigText);
+            updateTrackingNotification(title, shortText, bigText, "st:" + closestIdx);
             evaluateHybridDutyCompletion(distToDutyEnd, speedKmh);
             saveLastFix(userLat, userLng);
             return;
@@ -1158,7 +1270,7 @@ public class StationTrackingService extends Service {
             "Odjechałeś ze stacji: %s (%.1f km)\n%s%s (%.1f km)",
             segStart.name, segStartDist, nextPrefix, segEnd.name, segEndDist
         );
-        updateTrackingNotification(title, shortText, bigText);
+        updateTrackingNotification(title, shortText, bigText, "seg:" + bestSegIdx);
 
         // 6. Alarm zbliżania: 3x ding-dong + lektor TTS (tylko na zbliżaniu!)
         double distBetween = distanceKm(segStart.lat, segStart.lng, segEnd.lat, segEnd.lng);
@@ -1290,15 +1402,20 @@ public class StationTrackingService extends Service {
 
     private void triggerBackgroundPlkExecutionCheck() {
         if (trainNumber == null || trainNumber.isEmpty() || operatingDate == null || operatingDate.isEmpty()) return;
-        int bucket = computeDelayBucket(trainNumber);
+        final String primaryDigits = extractPrimaryTrainDigits(trainNumber);
+        if (primaryDigits.isEmpty()) return;
+        int bucket = computeDelayBucket(primaryDigits);
         if (bucket <= 0) return;
 
         plkCheckInFlight = true;
         lastPlkCheckMs = System.currentTimeMillis();
         final String docId = operatingDate + "_" + bucket;
-        final String targetTrainDigits = trainNumber.replaceAll("\\D+", "");
+        final String parityTwinDigits = computeParityTwinDigits(primaryDigits);
+        final String strippedPrimary = stripLeadingZeros(primaryDigits);
+        final String strippedTwin = stripLeadingZeros(parityTwinDigits);
         final String targetEndNorm = normalizeStationName(toStation);
 
+        acquirePlkWakeLockSafely();
         plkExecutor.execute(() -> {
             boolean foundArr = false;
             boolean foundDep = false;
@@ -1334,9 +1451,11 @@ public class StationTrackingService extends Service {
                             JSONObject tf = mv != null ? mv.optJSONObject("fields") : null;
                             if (tf == null) continue;
 
-                            String nr = readFirestoreString(tf, "nr").replaceAll("\\D+", "");
-                            String anr = readFirestoreString(tf, "anr").replaceAll("\\D+", "");
-                            if (!targetTrainDigits.equals(nr) && !targetTrainDigits.equals(anr)) continue;
+                            String nr = stripLeadingZeros(extractPrimaryTrainDigits(readFirestoreString(tf, "nr")));
+                            String anr = stripLeadingZeros(extractPrimaryTrainDigits(readFirestoreString(tf, "anr")));
+                            boolean matchesPrimary = !strippedPrimary.isEmpty() && (strippedPrimary.equals(nr) || strippedPrimary.equals(anr));
+                            boolean matchesTwin = !strippedTwin.isEmpty() && (strippedTwin.equals(nr) || strippedTwin.equals(anr));
+                            if (!matchesPrimary && !matchesTwin) continue;
 
                             String sc = readFirestoreString(tf, "sc").toLowerCase(Locale.ROOT);
                             if ("completed".equals(sc) || "terminated".equals(sc) || "finished".equals(sc) || "c".equals(sc)) {
@@ -1375,6 +1494,7 @@ public class StationTrackingService extends Service {
                 errMsg = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
             } finally {
                 if (conn != null) conn.disconnect();
+                releasePlkWakeLockSafely();
             }
 
             try {
@@ -1441,9 +1561,31 @@ public class StationTrackingService extends Service {
         return false;
     }
 
+    private static String extractPrimaryTrainDigits(String trainNumRaw) {
+        if (trainNumRaw == null) return "";
+        Matcher m = FIRST_DIGITS_PATTERN.matcher(trainNumRaw.trim());
+        return m.find() ? m.group(1) : "";
+    }
+
+    private static String stripLeadingZeros(String digits) {
+        if (digits == null || digits.isEmpty()) return "";
+        String s = digits.replaceFirst("^0+", "");
+        return s.isEmpty() ? digits : s;
+    }
+
+    private static String computeParityTwinDigits(String primaryDigits) {
+        if (primaryDigits == null || primaryDigits.length() < 3 || primaryDigits.length() > 6) return "";
+        try {
+            int n = Integer.parseInt(primaryDigits);
+            int twin = (n % 2 == 0) ? (n + 1) : (n - 1);
+            return twin >= 0 ? String.valueOf(twin) : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private static int computeDelayBucket(String trainNumRaw) {
-        if (trainNumRaw == null) return -1;
-        String digits = trainNumRaw.replaceAll("\\D+", "");
+        String digits = extractPrimaryTrainDigits(trainNumRaw);
         if (digits.isEmpty()) return -1;
         try {
             int nr = Integer.parseInt(digits);
@@ -1455,11 +1597,23 @@ public class StationTrackingService extends Service {
 
     private static String normalizeStationName(String raw) {
         if (raw == null) return "";
-        return raw.trim().toUpperCase(Locale.forLanguageTag("pl"))
-            .replace("GŁÓWNY", "GŁ.")
-            .replace("GŁÓWNA", "GŁ.")
-            .replace("GŁÓWNE", "GŁ.")
+        String s = raw.trim().toUpperCase(Locale.forLanguageTag("pl"))
             .replaceAll("\\s+", " ");
+        s = s.replaceAll("\\bGŁÓWNY\\b|\\bGŁÓWNA\\b|\\bGŁÓWNE\\b|\\bGŁ\\.(?=\\s|$)|\\bGŁ(?=\\s|$)", "GL")
+            .replaceAll("\\bCENTRALNY\\b|\\bCENTRALNA\\b|\\bCENTRALNE\\b|\\bCENTR\\.(?=\\s|$)|\\bCENTR(?=\\s|$)", "CENTR")
+            .replaceAll("\\bWSCHODNI\\b|\\bWSCHODNIA\\b|\\bWSCH\\.(?=\\s|$)|\\bWSCH(?=\\s|$)", "WSCH")
+            .replaceAll("\\bZACHODNI\\b|\\bZACHODNIA\\b|\\bZACH\\.(?=\\s|$)|\\bZACH(?=\\s|$)", "ZACH")
+            .replaceAll("\\bPÓŁNOCNY\\b|\\bPÓŁNOCNA\\b|\\bPŁN\\.(?=\\s|$)|\\bPŁN(?=\\s|$)", "PLN")
+            .replaceAll("\\bPOŁUDNIOWY\\b|\\bPOŁUDNIOWA\\b|\\bPŁD\\.(?=\\s|$)|\\bPOŁ\\.(?=\\s|$)", "PLD")
+            .replaceAll("\\bOSOBOWY\\b|\\bOSOBOWA\\b|\\bOSOB\\.(?=\\s|$)", "OSOB")
+            .replaceAll("\\bFABRYCZNA\\b|\\bFABRYCZNY\\b|\\bFABR\\.(?=\\s|$)", "FABR")
+            .replaceAll("\\bKALISKA\\b|\\bKALISKI\\b|\\bKAL\\.(?=\\s|$)", "KAL")
+            .replaceAll("\\bOSIEDLE\\b|\\bOS\\.(?=\\s|$)", "OS")
+            .replaceAll("\\bMIASTO\\b|\\bM\\.(?=\\s|$)", "M")
+            .replaceAll("\\bZDRÓJ\\b|\\bZDR\\.(?=\\s|$)", "ZDR");
+        s = s.replace('Ł', 'L');
+        s = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        return s.replace(".", " ").replaceAll("\\s+", " ").trim();
     }
 
     private void saveLastFix(double lat, double lng) {
@@ -1493,7 +1647,8 @@ public class StationTrackingService extends Service {
 
     private Notification buildTrackingNotification(String title, String shortText, String bigText) {
         lastNotifSignature = title + "|" + bigText;
-        return new NotificationCompat.Builder(this, CHANNEL_TRACKING_ID)
+        lastNotifUpdateMs = System.currentTimeMillis();
+        Notification built = new NotificationCompat.Builder(this, CHANNEL_TRACKING_ID)
             .setSmallIcon(R.drawable.ic_stat_akb)
             .setColor(Color.parseColor("#38bdf8"))
             .setContentTitle(title)
@@ -1509,12 +1664,21 @@ public class StationTrackingService extends Service {
             .setContentIntent(createOpenAppPendingIntent(this))
             .addAction(0, "Zatrzymaj", createStopTrackingPendingIntent())
             .build();
+        lastTrackingNotification = built;
+        return built;
     }
 
-    private void updateTrackingNotification(String title, String shortText, String bigText) {
+    private void updateTrackingNotification(String title, String shortText, String bigText, String stateKey) {
         if (bigText == null) return;
         String sig = title + "|" + bigText;
         if (sig.equals(lastNotifSignature)) return;
+        String cleanState = stateKey != null ? stateKey : "";
+        long nowMs = System.currentTimeMillis();
+        boolean stateChanged = !cleanState.equals(lastNotifStateKey);
+        if (!stateChanged && lastNotifUpdateMs > 0L && (nowMs - lastNotifUpdateMs) < NOTIF_MIN_UPDATE_INTERVAL_MS) {
+            return;
+        }
+        lastNotifStateKey = cleanState;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             nm.notify(NOTIFICATION_ID_TRACKING, buildTrackingNotification(title, shortText, bigText));

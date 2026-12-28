@@ -15,8 +15,9 @@ function readEnvMeta() {
     const text = fs.readFileSync(envPath, 'utf-8');
     const verMatch = text.match(/APP_VERSION\s*=\s*["']([^"']+)["']/);
     const buildMatch = text.match(/APP_BUILD\s*=\s*["']?(\d+)["']?/);
+    const rawVer = verMatch ? verMatch[1].trim().replace(/^[vV]/, '') : '1.0.0-BETA';
     return {
-        version: verMatch ? verMatch[1].replace(/^[vV]/, '') : '1.0.0',
+        version: rawVer.replace(/\s+/g, '-'),
         build: buildMatch ? buildMatch[1] : '1'
     };
 }

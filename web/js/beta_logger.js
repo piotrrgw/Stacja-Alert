@@ -280,7 +280,7 @@ export async function flushBetaLogs(reason, forceImmediate) {
         const payload = {
             clientId: clientId,
             sessionId: SESSION_ID,
-            appVersion: String(window.APP_VERSION || 'v1.0.5').slice(0, 32),
+            appVersion: String(window.APP_VERSION || 'v1.0.7-BETA').slice(0, 32),
             appBuild: Math.max(1, parseInt(window.APP_BUILD || '1', 10) || 1),
             nativeVersionCode: Math.max(1, parseInt(window.NATIVE_VERSION_CODE || '1', 10) || 1),
             platform: isNative ? 'android' : 'web',
@@ -348,10 +348,26 @@ export function initBetaLogger() {
         logBetaEvent('warn', 'net', 'offline');
     });
 
+    const startPeriodicTimer = function() {
+        if (_intervalTimer) {
+            clearInterval(_intervalTimer);
+            _intervalTimer = null;
+        }
+        if (typeof document !== 'undefined' && document.hidden) return;
+        _intervalTimer = setInterval(function() {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            flushBetaLogs('periodic', false);
+        }, FLUSH_INTERVAL_MS);
+    };
+
     if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', function() {
             if (document.visibilityState === 'visible') {
+                startPeriodicTimer();
                 scheduleDebouncedFlush(3500);
+            } else if (_intervalTimer) {
+                clearInterval(_intervalTimer);
+                _intervalTimer = null;
             }
         });
     }
@@ -381,9 +397,7 @@ export function initBetaLogger() {
         flushBetaLogs('boot', true);
     }, 4500);
 
-    _intervalTimer = setInterval(function() {
-        flushBetaLogs('periodic', false);
-    }, FLUSH_INTERVAL_MS);
+    startPeriodicTimer();
 }
 
 const api = {

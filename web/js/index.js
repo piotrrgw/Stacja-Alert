@@ -6,7 +6,7 @@ window.hideGlobalProgress = function() {
     const el = document.getElementById('global-progress-bar');
     if (el) el.style.display = 'none';
 };
-import { stacjaDb, auth, db, trainsDb, publicDb } from '../firebase-config.js';
+import { stacjaDb, db, trainsDb, publicDb } from '../firebase-config.js';
 import { formatFirebaseError } from './firebase_errors.js';
 import './native_bridge.js';
 import './app_updater.js';
@@ -95,7 +95,7 @@ window.resetDefaultSettings = function() {
         '• Motyw: systemowy (Auto)\n' +
         '• Auto-czyszczenie: po 60 min\n' +
         '• Format opóźnień na trasie: Minuty (+15m)\n' +
-        '• Alarm stacyjny: wyłączony\n\n' +
+        '• Alarm stacyjny, lektor TTS i kanał krytyczny: WŁĄCZONE\n\n' +
         'Twoja sekcja DK, Ulubione i pobrane bazy offline zostaną zachowane.';
     if (!confirm(confirmMsg)) return;
 
@@ -135,19 +135,26 @@ window.resetDefaultSettings = function() {
         window.setRouteDelayDisplayMode('minutes');
     }
 
-    // 5. Alarm stacyjny -> WYŁĄCZONY
-    try { localStorage.setItem('AKB_STATION_ALERTS_ENABLED', 'false'); } catch (e) {}
+    // 5. Alarm stacyjny + Lektor TTS + Kanał krytyczny -> WŁĄCZONE (domyślny stan Stacja Alert)
+    try {
+        localStorage.setItem('AKB_STATION_ALERTS_ENABLED', 'true');
+        localStorage.setItem('SA_TTS_APPROACH_ENABLED', 'true');
+        localStorage.setItem('SA_CRITICAL_ALERTS_MODE', 'true');
+    } catch (e) {}
+    const native = window.StacjaNative || window.AkbNative;
+    if (native && native.isNative) {
+        if (typeof native.setBackgroundAlertsEnabled === 'function') native.setBackgroundAlertsEnabled(true);
+        if (typeof native.setBackgroundTtsEnabled === 'function') native.setBackgroundTtsEnabled(true);
+        if (typeof native.setCriticalModeEnabled === 'function') native.setCriticalModeEnabled(true);
+    }
     if (typeof window.updateStationAlertsMenuButton === 'function') {
         window.updateStationAlertsMenuButton();
     }
     if (typeof window.refreshPermissionsReadinessUi === 'function') {
         window.refreshPermissionsReadinessUi(false);
     }
-    if (typeof window.dismissStationApproachToast === 'function') {
-        window.dismissStationApproachToast();
-    }
 
-    alert('Przywrócono ustawienia domyślne:\n• Czcionka: 16 px\n• Motyw: ' + themeSummary + '\n• Auto-czyszczenie: 60 min\n• Opóźnienia: Minuty (+15m)\n• Alarm stacyjny: wyłączony');
+    alert('Przywrócono ustawienia domyślne:\n• Czcionka: 16 px\n• Motyw: ' + themeSummary + '\n• Auto-czyszczenie: 60 min\n• Opóźnienia: Minuty (+15m)\n• Alarm stacyjny, TTS i kanał krytyczny: włączone');
 };
 
 if (themeToggle && themeIcon) {
@@ -1000,6 +1007,70 @@ const WOJ_DEFAULT_ZAKLAD_MAP = {
     'WARMIŃSKO-MAZURSKIE': '894'
 };
 
+window.normalizeCanonicalStationName = function(raw) {
+    if (!raw && raw !== 0) return '';
+    let s = String(raw).trim().toUpperCase().replace(/\s+/g, ' ');
+    if (!s) return '';
+    s = s.replace(/\bGŁÓWNY\b|\bGŁÓWNA\b|\bGŁÓWNE\b|\bGŁ\.(?=\s|$)|\bGŁ(?=\s|$)/g, 'GL')
+        .replace(/\bCENTRALNY\b|\bCENTRALNA\b|\bCENTRALNE\b|\bCENTR\.(?=\s|$)|\bCENTR(?=\s|$)/g, 'CENTR')
+        .replace(/\bWSCHODNI\b|\bWSCHODNIA\b|\bWSCH\.(?=\s|$)|\bWSCH(?=\s|$)/g, 'WSCH')
+        .replace(/\bZACHODNI\b|\bZACHODNIA\b|\bZACH\.(?=\s|$)|\bZACH(?=\s|$)/g, 'ZACH')
+        .replace(/\bPÓŁNOCNY\b|\bPÓŁNOCNA\b|\bPŁN\.(?=\s|$)|\bPŁN(?=\s|$)/g, 'PLN')
+        .replace(/\bPOŁUDNIOWY\b|\bPOŁUDNIOWA\b|\bPŁD\.(?=\s|$)|\bPOŁ\.(?=\s|$)/g, 'PLD')
+        .replace(/\bOSOBOWY\b|\bOSOBOWA\b|\bOSOB\.(?=\s|$)/g, 'OSOB')
+        .replace(/\bFABRYCZNA\b|\bFABRYCZNY\b|\bFABR\.(?=\s|$)/g, 'FABR')
+        .replace(/\bKALISKA\b|\bKALISKI\b|\bKAL\.(?=\s|$)/g, 'KAL')
+        .replace(/\bOSIEDLE\b|\bOS\.(?=\s|$)/g, 'OS')
+        .replace(/\bMIASTO\b|\bM\.(?=\s|$)/g, 'M')
+        .replace(/\bZDRÓJ\b|\bZDR\.(?=\s|$)/g, 'ZDR')
+        .replace(/Ł/g, 'L');
+    try {
+        s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    } catch (e) {}
+    return s.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+};
+
+window._stationDictIndexCache = { ref: null, len: -1, byUpper: new Map(), byCanon: new Map(), byEpa: new Map() };
+
+window._getStationDictIndex = function() {
+    const list = Array.isArray(window._cachedStationList) ? window._cachedStationList : [];
+    const cache = window._stationDictIndexCache;
+    if (cache.ref === list && cache.len === list.length) {
+        return cache;
+    }
+    const byUpper = new Map();
+    const byCanon = new Map();
+    const byEpa = new Map();
+    for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        if (!s) continue;
+        if (s.epa !== undefined && s.epa !== null && s.epa !== '') {
+            byEpa.set(String(s.epa).trim(), s);
+        }
+        if (s.stacja) {
+            const up = String(s.stacja).toUpperCase().trim();
+            if (up) {
+                byUpper.set(up, s);
+                const can = window.normalizeCanonicalStationName(up);
+                if (can && !byCanon.has(can)) byCanon.set(can, s);
+            }
+        }
+    }
+    window._stationDictIndexCache = { ref: list, len: list.length, byUpper: byUpper, byCanon: byCanon, byEpa: byEpa };
+    return window._stationDictIndexCache;
+};
+
+window.findStationInDictFast = function(stationName, stationEpa) {
+    const idx = window._getStationDictIndex();
+    const epaClean = stationEpa !== undefined && stationEpa !== null ? String(stationEpa).trim() : '';
+    if (epaClean && idx.byEpa.has(epaClean)) return idx.byEpa.get(epaClean);
+    const norm = String(stationName || '').toUpperCase().trim();
+    if (!norm) return null;
+    if (idx.byUpper.has(norm)) return idx.byUpper.get(norm);
+    const can = window.normalizeCanonicalStationName(norm);
+    return (can && idx.byCanon.has(can)) ? idx.byCanon.get(can) : null;
+};
+
 window.resolveStationZakladIc = function(stationName, stationEpa, fallbackWoj) {
     const norm = String(stationName || '').trim().toUpperCase();
     if (norm && window.stationCountries && window.stationCountries[norm] && window.stationCountries[norm] !== 'Polska') {
@@ -1009,26 +1080,13 @@ window.resolveStationZakladIc = function(stationName, stationEpa, fallbackWoj) {
         return window.stationZaklady[norm];
     }
     let woj = String(fallbackWoj || '').trim();
-    if (window._cachedStationList && window._cachedStationList.length > 0) {
-        const epaClean = String(stationEpa || '').trim();
-        const found = window._cachedStationList.find(s => s && (
-            (epaClean && String(s.epa || '').trim() === epaClean) ||
-            (norm && s.stacja && String(s.stacja).toUpperCase().trim() === norm)
-        ));
-        if (found) {
-            if (found.poland === 'NO') return '';
-            if (found.zakladIc && window.PKP_IC_ZAKLADY[String(found.zakladIc)]) {
-                return String(found.zakladIc);
-            }
-            if (!woj && found.wojewodztwo) woj = String(found.wojewodztwo).trim();
+    const found = window.findStationInDictFast(norm, stationEpa);
+    if (found) {
+        if (found.poland === 'NO') return '';
+        if (found.zakladIc && window.PKP_IC_ZAKLADY[String(found.zakladIc)]) {
+            return String(found.zakladIc);
         }
-    }
-    if (!woj && norm && Array.isArray(bazaDanych)) {
-        const kMatch = bazaDanych.find(k => k && k.stacja && String(k.stacja).toUpperCase().trim() === norm);
-        if (kMatch) {
-            if (kMatch.zakladIc && window.PKP_IC_ZAKLADY[String(kMatch.zakladIc)]) return String(kMatch.zakladIc);
-            if (kMatch.wojewodztwo) woj = String(kMatch.wojewodztwo).trim();
-        }
+        if (!woj && found.wojewodztwo) woj = String(found.wojewodztwo).trim();
     }
     const wojKey = woj.toUpperCase();
     return (wojKey && WOJ_DEFAULT_ZAKLAD_MAP[wojKey]) ? WOJ_DEFAULT_ZAKLAD_MAP[wojKey] : '';
@@ -2230,19 +2288,8 @@ window.updateStationApproachToast = (stationName, distanceKm) => {
     }
 };
 
-function presentStationApproachAlertEffects(stationName, distanceKm, alertKey, isTest = false) {
-    const isNative = Boolean(window.AkbNative && window.AkbNative.isNative);
-
-    // 1. W przeglądarce odtwarzamy gong z JS + wibrację; w natywnej APK dźwięk 3x ding-dong i wibrację
-    //    realizuje natywne powiadomienie Androida (z automatycznym fallbackiem do JS przy braku zgody na powiadomienia)
-    if (!isNative) {
-        window.playStationChime();
-        if ('vibrate' in navigator) {
-            try { navigator.vibrate([200, 100, 200, 350, 200, 100, 200, 350, 200, 100, 200]); } catch (e) {}
-        }
-    }
-
-    // 3. Pływający baner wizualny (nie znika automatycznie – odlicza na bieżąco kilometry!)
+window.showStationApproachToast = (stationName, distanceKm, isTest = false) => {
+    const safeDist = (typeof distanceKm === 'number' && !isNaN(distanceKm)) ? distanceKm : 4.0;
     let toast = document.getElementById('stationApproachToast');
     if (!toast) {
         toast = document.createElement('div');
@@ -2253,8 +2300,8 @@ function presentStationApproachAlertEffects(stationName, distanceKm, alertKey, i
     }
     const headerLabel = isTest ? 'Test alarmu stacyjnego' : 'Zbliżasz się do stacji';
     const subTextHtml = isTest
-        ? ('Symulacja zbliżania (\x3Cstrong style="color:#38bdf8; font-size:1.05rem;"\x3E' + distanceKm.toFixed(1) + ' km\x3C/strong\x3E) — test dźwięku i powiadomienia.')
-        : ('Pozostało ok. \x3Cstrong style="color:#38bdf8; font-size:1.05rem;"\x3E' + distanceKm.toFixed(1) + ' km\x3C/strong\x3E. Wygłoś komunikat pożegnalny.');
+        ? ('Symulacja zbliżania (\x3Cstrong style="color:#38bdf8; font-size:1.05rem;"\x3E' + safeDist.toFixed(1) + ' km\x3C/strong\x3E) — test dźwięku i powiadomienia.')
+        : ('Pozostało ok. \x3Cstrong style="color:#38bdf8; font-size:1.05rem;"\x3E' + safeDist.toFixed(1) + ' km\x3C/strong\x3E. Wygłoś komunikat pożegnalny.');
 
     toast.style.opacity = '1';
     toast.style.transform = 'translateX(-50%)';
@@ -2271,9 +2318,25 @@ function presentStationApproachAlertEffects(stationName, distanceKm, alertKey, i
                 subTextHtml +
             '\x3C/div\x3E' +
         '\x3C/div\x3E' +
-        '\x3Cbutton onclick="window.dismissStationApproachToast()" aria-label="Zamknij powiadomienie" style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.15); border-radius:8px; color:#cbd5e1; cursor:pointer; padding:6px; display:flex; align-items:center; justify-content:center; transition:background 0.2s;" onmouseover="this.style.background=\'rgba(255,255,255,0.18)\'" onmouseout="this.style.background=\'rgba(255,255,255,0.08)\'"\x3E' +
+        '\x3Cbutton onclick="window.dismissStationApproachToast()" aria-label="Zamknij powiadomienie" style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.15); border-radius:8px; color:#cbd5e1; cursor:pointer; min-width:44px; min-height:44px; padding:6px; display:flex; align-items:center; justify-content:center; transition:background 0.2s;" onmouseover="this.style.background=\'rgba(255,255,255,0.18)\'" onmouseout="this.style.background=\'rgba(255,255,255,0.08)\'"\x3E' +
             '\x3Cspan class="material-symbols-outlined icon-sm"\x3Eclose\x3C/span\x3E' +
         '\x3C/button\x3E';
+};
+
+function presentStationApproachAlertEffects(stationName, distanceKm, alertKey, isTest = false) {
+    const isNative = Boolean(window.AkbNative && window.AkbNative.isNative);
+
+    // 1. W przeglądarce odtwarzamy gong z JS + wibrację; w natywnej APK dźwięk 3x ding-dong i wibrację
+    //    realizuje natywne powiadomienie Androida (z automatycznym fallbackiem do JS przy braku zgody na powiadomienia)
+    if (!isNative) {
+        window.playStationChime();
+        if ('vibrate' in navigator) {
+            try { navigator.vibrate([200, 100, 200, 350, 200, 100, 200, 350, 200, 100, 200]); } catch (e) {}
+        }
+    }
+
+    // 2. Pływający baner wizualny (odlicza na bieżąco kilometry)
+    window.showStationApproachToast(stationName, distanceKm, isTest);
 
     // 4. Powiadomienie systemowe (natywne Android w APK lub PWA Notification API)
     const notifTitle = isTest
@@ -2353,14 +2416,33 @@ window._stationApproachAlertsFired = new Set();
 window.triggerStationApproachAlert = (stationName, distanceKm) => {
     if (!window.isStationApproachAlertsEnabled()) return;
 
-    const trainNum = window._currentActiveTrainNumber || window.lastSearchedTrainNum || 'TRAIN';
-    const alertKey = trainNum + '_' + String(stationName).toUpperCase().trim();
+    const trainNum = String(window._currentActiveTrainNumber || window.lastSearchedTrainNum || 'TRAIN').trim();
+    const activeDuty = (typeof window.getActiveDuty === 'function') ? window.getActiveDuty() : null;
+    const keyPrefix = (activeDuty && String(activeDuty.trainNum || '').trim() === trainNum && activeDuty.trainKey)
+        ? String(activeDuty.trainKey).trim()
+        : trainNum;
+    const cleanStation = String(stationName || '').toUpperCase().trim();
+    const alertKey = keyPrefix + '_' + cleanStation;
+    const legacyKey = trainNum + '_' + cleanStation;
     
-    // Jeśli alert już wystrzelił dla tej stacji, aktualizujemy na żywo kilometry na wiszącym banerze
-    if (window._stationApproachAlertsFired.has(alertKey)) {
+    // Jeśli alert już wystrzelił dla tej stacji (w JS lub w natywnym StationTrackingService), aktualizujemy wyłącznie kilometry na banerze
+    if (window._stationApproachAlertsFired.has(alertKey) || window._stationApproachAlertsFired.has(legacyKey)) {
         window.updateStationApproachToast(stationName, distanceKm);
         return;
     }
+
+    // Gdy działa natywna usługa Android w tle, to ona jest jedynym źródłem powiadomienia + gongu + TTS
+    // (zapobiega podwójnemu gongowi i podwójnemu lektorowi TTS przy włączonym ekranie)
+    const isNativeServiceActive = Boolean(
+        window.AkbNative &&
+        window.AkbNative.isNative &&
+        (function() { try { return sessionStorage.getItem('AKB_NATIVE_GPS_ACTIVE') === '1'; } catch (e) { return false; } })()
+    );
+    if (isNativeServiceActive) {
+        window.updateStationApproachToast(stationName, distanceKm);
+        return;
+    }
+
     window._stationApproachAlertsFired.add(alertKey);
     if (window.AkbNative && window.AkbNative.isNative && typeof window.AkbNative.markNativeStationAlerted === 'function') {
         window.AkbNative.markNativeStationAlerted(alertKey);
@@ -2495,7 +2577,7 @@ function sanitizeTelemetryHistory(rawList, fallbackVer, fallbackBuild) {
             id: safeTelemetryStr(it.id, Date.now() + '_' + i, 64),
             time: safeTelemetryStr(it.time, new Date().toLocaleString('pl-PL'), 64),
             trigger: safeTelemetryStr(it.trigger, 'app_open', 64),
-            version: safeTelemetryStr(it.version, fallbackVer || 'v1.0.6', 32),
+            version: safeTelemetryStr(it.version, fallbackVer || 'v1.0.7-BETA', 32),
             build: bInt,
             network: safeTelemetryStr(it.network, 'Nieznana', 64),
             stationsSync: safeTelemetryStr(it.stationsSync, 'Brak', 64),
@@ -2531,7 +2613,7 @@ window.sendTelemetry = async function(triggerSource) {
     const stationsStr = safeTelemetryStr(!isNaN(parsedStTs) && parsedStTs > 0 ? new Date(parsedStTs).toLocaleString('pl-PL') : 'Brak', 'Brak', 64);
     const trainsStr = safeTelemetryStr(!isNaN(parsedTrTs) && parsedTrTs > 0 ? new Date(parsedTrTs).toLocaleString('pl-PL') : 'Brak', 'Brak', 64);
     const trigStr = safeTelemetryStr(triggerSource, 'app_open', 64);
-    const appVerStr = safeTelemetryStr(window.APP_VERSION, 'v1.0.6', 32);
+    const appVerStr = safeTelemetryStr(window.APP_VERSION, 'v1.0.7-BETA', 32);
     const appBuildInt = Math.max(1, Math.min(100000, parseInt(window.APP_BUILD || '1', 10) || 1));
     const nativeCodeInt = Math.max(1, Math.min(100000, parseInt(window.NATIVE_VERSION_CODE || '1', 10) || 1));
     const themeVal = (document.documentElement.getAttribute('data-theme') === 'light') ? 'light' : 'dark';
@@ -3173,35 +3255,26 @@ window.checkDbVersion = async function(forceFresh = false) {
     const ackForceTrainsAt = parseInt(localStorage.getItem('AKB_ACK_FORCE_SYNC_TRAINS') || '0', 10);
     const ackForceReservationsAt = parseInt(localStorage.getItem('AKB_ACK_FORCE_SYNC_RESERVATIONS') || '0', 10);
 
+    let saCfg = null;
     try {
-        let data = null;
         const cachedFresh = (!forceFresh && window._freshDbStatusCache && (Date.now() - window._freshDbStatusCache.ts < 15000))
             ? window._freshDbStatusCache.data
             : null;
-        if (cachedFresh) {
-            data = cachedFresh;
+        const [akbRes, saRes] = await Promise.allSettled([
+            cachedFresh ? Promise.resolve({ _fromCache: true, data: cachedFresh }) : getDoc(doc(db, 'system', 'db_status')),
+            getDoc(doc(stacjaDb, 'system', 'config'))
+        ]);
+
+        if (saRes.status === 'fulfilled' && saRes.value && saRes.value.exists()) {
+            saCfg = saRes.value.data() || {};
+            localStorage.setItem('SA_CFG_TELEMETRY_DISABLED', saCfg.disableTelemetry === true ? 'true' : 'false');
+            if (window.StacjaBetaLog && typeof window.StacjaBetaLog.applyConfig === 'function') {
+                window.StacjaBetaLog.applyConfig(saCfg);
+            }
+            if (Array.isArray(saCfg.announcements)) {
+                localStorage.setItem('SA_ANNOUNCEMENTS_CACHE', JSON.stringify(saCfg.announcements));
+            }
         } else {
-            const snap = await getDoc(doc(db, 'system', 'db_status'));
-            if (snap.exists()) {
-                data = snap.data();
-                window._freshDbStatusCache = { ts: Date.now(), data: data };
-                window._lastDbVersionCheckMs = Date.now();
-            }
-        }
-        let saCfg = null;
-        try {
-            const saSnap = await getDoc(doc(stacjaDb, 'system', 'config'));
-            if (saSnap.exists()) {
-                saCfg = saSnap.data() || {};
-                localStorage.setItem('SA_CFG_TELEMETRY_DISABLED', saCfg.disableTelemetry === true ? 'true' : 'false');
-                if (window.StacjaBetaLog && typeof window.StacjaBetaLog.applyConfig === 'function') {
-                    window.StacjaBetaLog.applyConfig(saCfg);
-                }
-                if (Array.isArray(saCfg.announcements)) {
-                    localStorage.setItem('SA_ANNOUNCEMENTS_CACHE', JSON.stringify(saCfg.announcements));
-                }
-            }
-        } catch (saErr) {
             try {
                 const cachedSaAnns = JSON.parse(localStorage.getItem('SA_ANNOUNCEMENTS_CACHE') || '[]');
                 if (Array.isArray(cachedSaAnns)) saCfg = { announcements: cachedSaAnns };
@@ -3218,6 +3291,19 @@ window.checkDbVersion = async function(forceFresh = false) {
                 '\x3Cbutton class="btn-sync" onclick="window.location.reload(true)" style="max-width: 300px; margin-top: 30px;"\x3ESpróbuj ponownie\x3C/button\x3E' +
             '\x3C/div\x3E';
             return null;
+        }
+
+        let data = null;
+        if (akbRes.status === 'fulfilled' && akbRes.value) {
+            if (akbRes.value._fromCache) {
+                data = akbRes.value.data;
+            } else if (akbRes.value.exists()) {
+                data = akbRes.value.data();
+                window._freshDbStatusCache = { ts: Date.now(), data: data };
+                window._lastDbVersionCheckMs = Date.now();
+            }
+        } else if (akbRes.status === 'rejected') {
+            throw akbRes.reason;
         }
 
         if (data) {
@@ -3302,15 +3388,26 @@ window.checkDbVersion = async function(forceFresh = false) {
                 } catch(e) {}
             }
             window.renderSystemAndBirthdayAnnouncements(data);
+        } else if (saCfg) {
+            window.renderSystemAndBirthdayAnnouncements({ saAnnouncements: Array.isArray(saCfg.announcements) ? saCfg.announcements : [] });
         }
     } catch(e) { 
         console.log("Błąd weryfikacji bazy (Offline).", e); 
         updateStatus.offline = true;
         let cachedAnns = [];
+        let cachedSaAnns = (saCfg && Array.isArray(saCfg.announcements)) ? saCfg.announcements : [];
         try {
             cachedAnns = JSON.parse(localStorage.getItem('AKB_ANNOUNCEMENTS_CACHE') || '[]');
         } catch(err) {}
-        window.renderSystemAndBirthdayAnnouncements({ announcements: cachedAnns });
+        if (!cachedSaAnns || cachedSaAnns.length === 0) {
+            try {
+                cachedSaAnns = JSON.parse(localStorage.getItem('SA_ANNOUNCEMENTS_CACHE') || '[]');
+            } catch(err2) {}
+        }
+        window.renderSystemAndBirthdayAnnouncements({
+            announcements: cachedAnns,
+            saAnnouncements: Array.isArray(cachedSaAnns) ? cachedSaAnns : []
+        });
     }
     
     const isAkbDisabledNow = localStorage.getItem('AKB_CFG_AKB_DISABLED') === 'true';
@@ -3649,11 +3746,31 @@ window.updateStats = () => {
     if(document.getElementById('stat_trains')) document.getElementById('stat_trains').innerText = (typeof bazaPociagow !== 'undefined' ? bazaPociagow.length : 0);
     
     let totalBytes = 0;
-    for(let key in localStorage) {
-        if(localStorage.hasOwnProperty(key)) totalBytes += ((localStorage[key].length + key.length) * 2);
+    for (let key in localStorage) {
+        if (Object.prototype.hasOwnProperty.call(localStorage, key)) {
+            totalBytes += ((localStorage[key].length + key.length) * 2);
+        }
     }
-    if (Array.isArray(window._cachedStationList)) totalBytes += JSON.stringify(window._cachedStationList).length * 2;
-    if (typeof bazaPociagow !== 'undefined') totalBytes += JSON.stringify(bazaPociagow).length * 2;
+    if (!window._storageSizeMemo) {
+        window._storageSizeMemo = { stRef: null, stLen: -1, stBytes: 0, trRef: null, trLen: -1, trBytes: 0 };
+    }
+    const memo = window._storageSizeMemo;
+    if (Array.isArray(window._cachedStationList)) {
+        if (memo.stRef !== window._cachedStationList || memo.stLen !== window._cachedStationList.length) {
+            memo.stRef = window._cachedStationList;
+            memo.stLen = window._cachedStationList.length;
+            try { memo.stBytes = JSON.stringify(window._cachedStationList).length * 2; } catch (e) { memo.stBytes = 0; }
+        }
+        totalBytes += memo.stBytes;
+    }
+    if (typeof bazaPociagow !== 'undefined' && Array.isArray(bazaPociagow)) {
+        if (memo.trRef !== bazaPociagow || memo.trLen !== bazaPociagow.length) {
+            memo.trRef = bazaPociagow;
+            memo.trLen = bazaPociagow.length;
+            try { memo.trBytes = JSON.stringify(bazaPociagow).length * 2; } catch (e) { memo.trBytes = 0; }
+        }
+        totalBytes += memo.trBytes;
+    }
     
     let cacheKB = totalBytes / 1024;
     const storageEl = document.getElementById('stat_storage');
@@ -3757,7 +3874,7 @@ window.updateContactLink = () => {
     const isNativeApk = Boolean(window.AkbNative && window.AkbNative.isNative);
     const isStandalone = isNativeApk || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
     const env = isNativeApk ? 'APK Android' : (isStandalone ? 'PWA (Zainstalowana)' : 'Przeglądarka Web');
-    const clientId = localStorage.getItem('AKB_CLIENT_ID') || 'Brak';
+    const clientId = (typeof window.getStacjaClientId === 'function' ? window.getStacjaClientId() : localStorage.getItem('SA_CLIENT_ID')) || 'Brak';
     const section = localStorage.getItem('AKB_USER_SECTION') || 'Nie wybrano';
     
     let network = 'Nieznana';
@@ -3765,11 +3882,11 @@ window.updateContactLink = () => {
         const type = navigator.connection.type; 
         const effType = navigator.connection.effectiveType;             
         if (type === 'wifi') network = 'WiFi';
-        else if (type === 'cellular' || effType) network = `Komórkowa (${effType ? effType.toUpperCase() : '?'})`;
+        else if (type === 'cellular' || effType) network = 'Komórkowa (' + (effType ? effType.toUpperCase() : '?') + ')';
     }
 
-    const lastKasy = localStorage.getItem(SYNC_KEY + '_TIMESTAMP');
-    const dateKasy = lastKasy ? formatPlDateTime(parseInt(lastKasy, 10)) : 'Brak';
+    const lastStations = localStorage.getItem('STATIONS_SYNC_TIMESTAMP');
+    const dateStations = lastStations ? formatPlDateTime(parseInt(lastStations, 10)) : 'Brak';
     const lastTrains = localStorage.getItem('TRAINS_SYNC_TIMESTAMP');
     const dateTrains = lastTrains ? formatPlDateTime(parseInt(lastTrains, 10)) : 'Brak';
 
@@ -3787,29 +3904,23 @@ window.updateContactLink = () => {
     else if(ua.includes('Firefox')) browser = 'Firefox';
     else if(ua.includes('Safari') && !ua.includes('Chrome')) browser = 'Safari';
 
-    const screenInfo = `${window.screen.width}x${window.screen.height}`;
+    const screenInfo = window.screen.width + 'x' + window.screen.height;
     const theme = document.documentElement.getAttribute('data-theme') || 'dark';
 
-    const bodyText = `*** DANE SERWISOWE ***
-Wersja App: ${window.APP_VERSION || 'Nieznana'} (Build: ${window.APP_BUILD || 'Brak'})
-Środowisko: ${env}
-Urządzenie: ${os} | ${browser}
-Ekran: ${screenInfo} | Motyw: ${theme}
-Sieć: ${network}
-Sekcja (DK): ${section}
-Sync Kas: ${dateKasy}
-Sync Pociągów: ${dateTrains}
-ID Urządzenia: ${clientId}
-Surowy UA: ${ua}
-******
-
-Cześć! 
-
-Piszę w sprawie:
-
-`;
-    const subject = encodeURIComponent("Asystent Kas Biletowych - kontakt z aplikacji.");
-    btn.href = `mailto:kontakt.asystentkasbiletowych@gmail.com?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
+    const bodyText = '*** DANE SERWISOWE STACJA ALERT ***\n' +
+        'Wersja App: ' + (window.APP_VERSION || 'Nieznana') + ' (Build: ' + (window.APP_BUILD || 'Brak') + ', Natywna: ' + (window.NATIVE_VERSION_CODE || '1') + ')\n' +
+        'Środowisko: ' + env + '\n' +
+        'Urządzenie: ' + os + ' | ' + browser + '\n' +
+        'Ekran: ' + screenInfo + ' | Motyw: ' + theme + '\n' +
+        'Sieć: ' + network + '\n' +
+        'Sekcja (DK): ' + section + '\n' +
+        'Sync Stacji GPS: ' + dateStations + '\n' +
+        'Sync Pociągów: ' + dateTrains + '\n' +
+        'ID Urządzenia: ' + clientId + '\n' +
+        'Surowy UA: ' + ua + '\n' +
+        '******\n\nCześć!\n\nPiszę w sprawie:\n\n';
+    const subject = encodeURIComponent("Stacja Alert - kontakt z aplikacji");
+    btn.href = 'mailto:kontakt.asystentkasbiletowych@gmail.com?subject=' + subject + '&body=' + encodeURIComponent(bodyText);
 };
 
 // =============================================================================
@@ -3844,6 +3955,7 @@ window.saveActiveDuty = (dutyObj) => {
 window.clearActiveDuty = () => {
     try { localStorage.removeItem(ACTIVE_DUTY_STORAGE_KEY); } catch (e) {}
     window._dutyShowFullRoute = false;
+    window._fgDutyEndArrDetectedAt = null;
     const banner = document.getElementById('activeDutyBanner');
     if (banner) banner.style.display = 'none';
 };
@@ -3969,7 +4081,7 @@ window.populateDutyStationSelectors = (pociag, bestMatch) => {
             for (let i = 0; i < stacjeArray.length - 1; i++) {
                 const st = stacjeArray[i];
                 const nm = String(typeof st === 'string' ? st : (st && st.nazwa ? st.nazwa : '')).trim().toUpperCase();
-                const dict = window._cachedStationList.find(s => s && s.stacja && String(s.stacja).toUpperCase().trim() === nm);
+                const dict = window.findStationInDictFast(nm, st && st.epa);
                 if (!dict) continue;
                 let sLat = dict.lokalizacja_gps ? dict.lokalizacja_gps.latitude : dict.lat;
                 let sLng = dict.lokalizacja_gps ? dict.lokalizacja_gps.longitude : dict.lng;
@@ -4152,10 +4264,21 @@ window.handleDutyAutoCompleted = (reason, stationName) => {
     if (typeof window.hideStickyTrainHeader === 'function') window.hideStickyTrainHeader();
 
     let reasonLabel = '';
-    if (reason === 'gps_and_plk') reasonLabel = ' (potwierdzono GPS + wykonanie PLK)';
-    else if (reason === 'plk_departure' || reason === 'plk_completed' || reason === 'plk_arrival') reasonLabel = ' (potwierdzono w wykonaniu PLK)';
-    else if (reason === 'gps_dwell') reasonLabel = ' (postój GPS w stacji końcowej)';
-    else if (reason === 'manual_notification') reasonLabel = ' (z powiadomienia)';
+    if (reason === 'gps_and_plk' || reason === 'hybrid_gps_plk') {
+        reasonLabel = ' (potwierdzono GPS + wykonanie PLK)';
+    } else if (
+        reason === 'plk_departure' ||
+        reason === 'plk_departed_end' ||
+        reason === 'plk_completed' ||
+        reason === 'plk_arrival' ||
+        reason === 'plk_arrived_grace'
+    ) {
+        reasonLabel = ' (potwierdzono w wykonaniu PLK)';
+    } else if (reason === 'gps_dwell' || reason === 'gps_offline_dwell') {
+        reasonLabel = ' (postój GPS w stacji końcowej)';
+    } else if (reason === 'manual_notification') {
+        reasonLabel = ' (z powiadomienia)';
+    }
 
     const msg = 'Zakończono obsługę na stacji ' + labelSt + reasonLabel + '.';
     if (native && typeof native.showToast === 'function') {
@@ -4173,13 +4296,23 @@ window.checkForegroundHybridDutyCompletion = (liveStations, delayData) => {
     if (duty.startedAt && (Date.now() - duty.startedAt < 20000)) return;
     if (String(window._currentActiveTrainNumber || '').trim() !== String(duty.trainNum || '').trim()) return;
 
-    const targetNorm = String(duty.toStation).toUpperCase().trim().replace(/\s+/g, ' ');
+    // Gdy w aplikacji Android pracuje natywny StationTrackingService, to jego precyzyjna maszyna stanów
+    // (bufor 75 s po wjeździe <= 500 m + PLK / 90 s po completed / 6 min po samym przyjeździe PLK) steruje zakończeniem,
+    // dzięki czemu odświeżenie widoku nigdy nie utnie gongu 500 m na semaforze wjazdowym przed peronem!
+    const native = window.StacjaNative || window.AkbNative;
+    let nativeGpsRunning = false;
+    try {
+        nativeGpsRunning = Boolean(native && native.isNative && sessionStorage.getItem('AKB_NATIVE_GPS_ACTIVE') === '1');
+    } catch (e) {}
+    if (nativeGpsRunning) return;
+
+    const targetCanon = window.normalizeCanonicalStationName(duty.toStation);
 
     // VETO GPS: jeśli mamy świeżą pozycję GPS (< 3 min) i pociąg znajduje się > 3.0 km przed stacją DO,
     // NIE kończymy obsługi przedwcześnie na podstawie samego opóźnienia/statusu PLK!
     let gpsDistToEndKm = null;
-    if (window._lastTrainGpsFix && (Date.now() - window._lastTrainGpsFix.time) < 3 * 60 * 1000 && Array.isArray(window._cachedStationList)) {
-        const endDict = window._cachedStationList.find(s => s && s.stacja && String(s.stacja).toUpperCase().trim().replace(/\s+/g, ' ') === targetNorm);
+    if (window._lastTrainGpsFix && (Date.now() - window._lastTrainGpsFix.time) < 3 * 60 * 1000) {
+        const endDict = window.findStationInDictFast(duty.toStation, null);
         if (endDict) {
             const eLat = endDict.lokalizacja_gps ? (endDict.lokalizacja_gps.latitude !== undefined ? endDict.lokalizacja_gps.latitude : endDict.lokalizacja_gps._lat) : endDict.lat;
             const eLng = endDict.lokalizacja_gps ? (endDict.lokalizacja_gps.longitude !== undefined ? endDict.lokalizacja_gps.longitude : endDict.lokalizacja_gps._long) : endDict.lng;
@@ -4196,25 +4329,29 @@ window.checkForegroundHybridDutyCompletion = (liveStations, delayData) => {
     const matched = Array.isArray(liveStations)
         ? liveStations.find(st => {
             if (!st) return false;
-            const nm = String(st.stationName || st.name || st.n || '').toUpperCase().trim().replace(/\s+/g, ' ');
-            return nm === targetNorm;
+            const nm = window.normalizeCanonicalStationName(st.stationName || st.name || st.n || '');
+            return Boolean(nm && nm === targetCanon);
         })
         : null;
 
     // KRYTYCZNE: PLK wypełnia actualArrival (aa) i actualDeparture (ad) również PROGNOZAMI dla przyszłych stacji!
     // Wyłącznie isConfirmed === true (cf == 1) oznacza faktyczne odhaczenie stacji w wykonaniu pociągu.
     const isEndConfirmed = Boolean(matched && matched.isConfirmed === true);
+    const nowMs = Date.now();
 
-    if (duty.toStationIsTerminal && (stLower === 'completed' || stLower === 'finished' || stLower === 'terminated')) {
-        if (isEndConfirmed || (gpsDistToEndKm !== null && gpsDistToEndKm <= 3.0)) {
-            window.handleDutyAutoCompleted('plk_completed', duty.toStation);
+    if (!matched || !isEndConfirmed) {
+        if (duty.toStationIsTerminal && (stLower === 'completed' || stLower === 'finished' || stLower === 'terminated')) {
+            if (gpsDistToEndKm !== null && gpsDistToEndKm <= 0.6) {
+                if (!window._fgDutyEndArrDetectedAt || window._fgDutyEndArrDetectedAt.key !== duty.trainKey) {
+                    window._fgDutyEndArrDetectedAt = { key: duty.trainKey, ts: nowMs };
+                } else if (nowMs - window._fgDutyEndArrDetectedAt.ts >= 75000) {
+                    window.handleDutyAutoCompleted('plk_completed', duty.toStation);
+                }
+            }
         }
         return;
     }
 
-    if (!matched || !isEndConfirmed) return;
-
-    const nowMs = Date.now();
     const hasConfirmedDep = Boolean(matched.actualDeparture || matched.ad);
     const depMs = hasConfirmedDep ? Date.parse(matched.actualDeparture || matched.ad) : NaN;
     const depNotInFuture = isNaN(depMs) || depMs <= (nowMs + 5 * 60 * 1000);
@@ -4228,7 +4365,15 @@ window.checkForegroundHybridDutyCompletion = (liveStations, delayData) => {
     const arrMs = hasConfirmedArr ? Date.parse(matched.actualArrival || matched.aa) : NaN;
     const arrNotInFuture = isNaN(arrMs) || arrMs <= (nowMs + 5 * 60 * 1000);
     if (duty.toStationIsTerminal && hasConfirmedArr && arrNotInFuture) {
-        window.handleDutyAutoCompleted('plk_arrival', duty.toStation);
+        if (!window._fgDutyEndArrDetectedAt || window._fgDutyEndArrDetectedAt.key !== duty.trainKey) {
+            window._fgDutyEndArrDetectedAt = { key: duty.trainKey, ts: nowMs };
+        }
+        const requiredGraceMs = (gpsDistToEndKm !== null && gpsDistToEndKm <= 0.6) ? 75000 : 240000;
+        const elapsedFromPlkMs = !isNaN(arrMs) ? (nowMs - arrMs) : 0;
+        const elapsedFromDetectMs = nowMs - window._fgDutyEndArrDetectedAt.ts;
+        if (Math.max(elapsedFromPlkMs, elapsedFromDetectMs) >= requiredGraceMs) {
+            window.handleDutyAutoCompleted('plk_arrival', duty.toStation);
+        }
     }
 };
 
@@ -4795,9 +4940,7 @@ window.jumpToStation = (stationName) => {
     const cleanName = String(stationName || '').trim();
     if (!cleanName) return;
     // W Stacja Alert brak widoku kas biletowych — kliknięcie stacji otwiera zgłoszenie kanałów radiowych, jeśli użytkownik zechce je zaktualizować
-    const dictHit = Array.isArray(window._cachedStationList)
-        ? window._cachedStationList.find(s => s && s.stacja && String(s.stacja).toUpperCase().trim() === cleanName.toUpperCase())
-        : null;
+    const dictHit = window.findStationInDictFast(cleanName, null);
     if (dictHit && typeof window.openRadioReportModal === 'function') {
         window.openRadioReportModal(cleanName, dictHit.epa || '');
     }
@@ -5115,7 +5258,10 @@ window.restoreLastState = async () => {
         try {
             const st = await native.getTrackingState();
             if (st && st.lastCompletedDutyKey && st.lastCompletedDutyKey === savedDuty.trainKey) {
-                window.handleDutyAutoCompleted(st.lastCompletedDutyReason || 'gps_and_plk', st.lastCompletedDutyStation || savedDuty.toStation);
+                window.handleDutyAutoCompleted(
+                    st.lastCompletedDutyReason || 'hybrid_gps_plk',
+                    st.lastCompletedDutyToStation || st.lastCompletedDutyStation || savedDuty.toStation
+                );
                 return;
             }
         } catch (e) {}
@@ -5163,12 +5309,17 @@ window.restoreLastState = async () => {
 
 window.hardReinstall = async () => {
     if(confirm("Czy na pewno chcesz usunąć zapisane dane i przeładować aplikację?")) {
-        const currentClientId = localStorage.getItem('AKB_CLIENT_ID');
+        if (typeof window.stopTrainTracking === 'function') {
+            try { window.stopTrainTracking(); } catch (e) {}
+        }
+        const saClientId = localStorage.getItem('SA_CLIENT_ID');
+        const saTeleDisabled = localStorage.getItem('SA_TELEMETRY_DISABLED');
+        const saTtsEnabled = localStorage.getItem('SA_TTS_APPROACH_ENABLED');
+        const saCritMode = localStorage.getItem('SA_CRITICAL_ALERTS_MODE');
         const userSection = localStorage.getItem('AKB_USER_SECTION');
         const userTheme = localStorage.getItem('theme');
         const userThemePref = localStorage.getItem('AKB_THEME_PREFERENCE');
         const userFontSize = localStorage.getItem('fontSize');
-        const teleConsent = localStorage.getItem('AKB_TELEMETRY_CONSENT');
         const recentStations = localStorage.getItem(RECENT_STATIONS_KEY);
         const recentTrains = localStorage.getItem(RECENT_TRAINS_KEY);
         const favoriteStations = localStorage.getItem(FAVORITE_STATIONS_KEY);
@@ -5181,12 +5332,14 @@ window.hardReinstall = async () => {
         localStorage.clear();
         await localforage.clear(); 
         
-        if (currentClientId) localStorage.setItem('AKB_CLIENT_ID', currentClientId);
+        if (saClientId) localStorage.setItem('SA_CLIENT_ID', saClientId);
+        if (saTeleDisabled !== null) localStorage.setItem('SA_TELEMETRY_DISABLED', saTeleDisabled);
+        if (saTtsEnabled !== null) localStorage.setItem('SA_TTS_APPROACH_ENABLED', saTtsEnabled);
+        if (saCritMode !== null) localStorage.setItem('SA_CRITICAL_ALERTS_MODE', saCritMode);
         if (userSection) localStorage.setItem('AKB_USER_SECTION', userSection);
         if (userTheme) localStorage.setItem('theme', userTheme);
         if (userThemePref) localStorage.setItem('AKB_THEME_PREFERENCE', userThemePref);
         if (userFontSize) localStorage.setItem('fontSize', userFontSize);
-        if (teleConsent) localStorage.setItem('AKB_TELEMETRY_CONSENT', teleConsent);
         if (recentStations) localStorage.setItem(RECENT_STATIONS_KEY, recentStations);
         if (recentTrains) localStorage.setItem(RECENT_TRAINS_KEY, recentTrains);
         if (favoriteStations) localStorage.setItem(FAVORITE_STATIONS_KEY, favoriteStations);
@@ -5677,6 +5830,20 @@ window.pobierzDane = function(type = 'all', force = false, skipPostCheck = false
             const hasValidStationsCache = hasNonEmptyStationsDict(cachedStationsDict);
             if (hasValidStationsCache) {
                 window._cachedStationList = Array.isArray(cachedStationsDict) ? cachedStationsDict : Object.values(cachedStationsDict);
+                const rebuiltCountries = {};
+                const rebuiltZaklady = {};
+                for (let si = 0; si < window._cachedStationList.length; si++) {
+                    const sd = window._cachedStationList[si];
+                    if (sd && sd.stacja) {
+                        const upSt = String(sd.stacja).toUpperCase().trim();
+                        rebuiltCountries[upSt] = sd.poland === 'NO' ? (sd.country || 'Zagranica') : 'Polska';
+                        if (sd.poland !== 'NO' && sd.zakladIc) {
+                            rebuiltZaklady[upSt] = String(sd.zakladIc).trim();
+                        }
+                    }
+                }
+                window.stationCountries = rebuiltCountries;
+                window.stationZaklady = rebuiltZaklady;
             }
             let cachedZakladBorders = await localforage.getItem(STORAGE_KEY + '_ZAKLAD_BORDERS');
             if (typeof cachedZakladBorders === 'string') {
@@ -5709,42 +5876,19 @@ window.pobierzDane = function(type = 'all', force = false, skipPostCheck = false
                 }
             }
 
-            // KASY
-            let CACHE_EXPIRATION_MS;
-            let savedTTLStr = localStorage.getItem(SYNC_KEY + '_TTL');
-            if (!savedTTLStr) {
-                const minD = parseInt(localStorage.getItem('AKB_CFG_KASY_MIN') || '5', 10);
-                const maxD = parseInt(localStorage.getItem('AKB_CFG_KASY_MAX') || '10', 10);
-                CACHE_EXPIRATION_MS = (Math.floor(Math.random() * (maxD - minD + 1)) + minD) * 24 * 60 * 60 * 1000;
-                localStorage.setItem(SYNC_KEY + '_TTL', CACHE_EXPIRATION_MS.toString());
-            } else {
-                CACHE_EXPIRATION_MS = parseInt(savedTTLStr, 10);
-            }
-            
-            let cachedData = await localforage.getItem(STORAGE_KEY);
-            if (typeof cachedData === 'string') {
-                try { cachedData = JSON.parse(cachedData); } catch(e) {}
-            }
-            const hasValidOfficesCache = hasNonEmptyArray(cachedData);
-            let needOfficesUpdate = true;
-            const lastSyncKasy = localStorage.getItem(SYNC_KEY + '_TIMESTAMP');
-            const kasyDateMeta = localStorage.getItem(SYNC_KEY);
-            
-            if (!force && hasValidOfficesCache && lastSyncKasy && kasyDateMeta) {
-                if (Date.now() - parseInt(lastSyncKasy, 10) < CACHE_EXPIRATION_MS) {
-                    bazaDanych = cachedData;
-                    needOfficesUpdate = false;
-                }
-            }
-            if ((!bazaDanych || bazaDanych.length === 0) && hasValidOfficesCache) {
-                bazaDanych = cachedData;
-            }
+            // Stacja Alert nie korzysta z bazy kas biletowych (zero odczytów STORAGE_KEY z IndexedDB)
+            const hasValidOfficesCache = false;
+            let needOfficesUpdate = false;
+            const lastSyncKasy = null;
+            const kasyDateMeta = null;
 
-            let cachedCountries = await localforage.getItem(STORAGE_KEY + '_COUNTRIES');
-            if (typeof cachedCountries === 'string') {
-                try { cachedCountries = JSON.parse(cachedCountries); } catch(e) {}
+            if (!hasValidStationsCache) {
+                let cachedCountries = await localforage.getItem(STORAGE_KEY + '_COUNTRIES');
+                if (typeof cachedCountries === 'string') {
+                    try { cachedCountries = JSON.parse(cachedCountries); } catch(e) {}
+                }
+                if (cachedCountries) window.stationCountries = cachedCountries;
             }
-            if (cachedCountries) window.stationCountries = cachedCountries;
 
             // POCIĄGI
             let cachedTrains = await localforage.getItem(TRAINS_KEY);
@@ -6064,9 +6208,8 @@ window.pobierzDane = function(type = 'all', force = false, skipPostCheck = false
             let officesDownloadFailed = false;
             let trainsDownloadFailed = false;
 
-            const [sysRes, footRes, trainsSysRes] = await Promise.allSettled([
+            const [sysRes, trainsSysRes] = await Promise.allSettled([
                 prefetchedSysData ? Promise.resolve(null) : getDoc(doc(db, 'system', 'db_status')),
-                getDoc(doc(db, 'system', 'footer')),
                 (willDownloadTrains && !prefetchedTrainsSysData) ? getDoc(doc(trainsDb, 'system', 'db_status')) : Promise.resolve(null)
             ]);
             if (!serverDbStatusData && sysRes.status === 'fulfilled' && sysRes.value && sysRes.value.exists()) {
@@ -6090,14 +6233,6 @@ window.pobierzDane = function(type = 'all', force = false, skipPostCheck = false
             const resolvedTrainsStatusData = prefetchedTrainsSysData || ((trainsSysRes.status === 'fulfilled' && trainsSysRes.value && trainsSysRes.value.exists()) ? trainsSysRes.value.data() : null);
             if (resolvedTrainsStatusData && resolvedTrainsStatusData.checksumTrains > 0) {
                 checksums.trains = resolvedTrainsStatusData.checksumTrains;
-            }
-            if (footRes.status === 'fulfilled' && footRes.value && footRes.value.exists() && footRes.value.data().editorsMap) {
-                const editorsList = Object.values(footRes.value.data().editorsMap);
-                editorsList.sort((a, b) => a.localeCompare(b, 'pl'));
-                localStorage.setItem('AKB_EDITORS_LIST', JSON.stringify(editorsList));
-                localStorage.setItem('AKB_EDITORS_LIST_TS', String(Date.now()));
-            } else if (footRes.status === 'rejected') {
-                console.warn("Nie udało się pobrać stopki.");
             }
             advanceWeight(metaWeight, willDownloadStations ? stationsWeight : (willDownloadOffices ? officesWeight : trainsWeight));
 
@@ -6345,7 +6480,7 @@ window.pobierzDane = function(type = 'all', force = false, skipPostCheck = false
                     if (loaderP) loaderP.innerText = 'Nowe dane zostały rozładowane i są gotowe do pracy.';
                 } else if (partialFailure) {
                     if (loaderH2) loaderH2.innerHTML = '\x3Cspan class="material-symbols-outlined" style="vertical-align: middle; color: var(--break); font-size: 2.2rem; margin-right: 8px;"\x3Ewarning\x3C/span\x3E Pobrano częściowo';
-                    if (loaderP) loaderP.innerText = 'Kasy i stacje są aktualne. Baza pociągów nie mogła zostać zaktualizowana i pracuje w trybie offline.';
+                    if (loaderP) loaderP.innerText = 'Słownik stacji jest aktualny. Baza pociągów nie mogła zostać zaktualizowana i pracuje w trybie offline.';
                 } else {
                     if (loaderH2) loaderH2.innerHTML = '\x3Cspan class="material-symbols-outlined" style="vertical-align: middle; color: var(--danger); font-size: 2.2rem; margin-right: 8px;"\x3Ewifi_off\x3C/span\x3E Tryb Offline';
                     if (loaderP) loaderP.innerText = 'Nie udało się połączyć z bazą w chmurze. Aplikacja pracuje na pamięci podręcznej.';
@@ -6379,7 +6514,7 @@ window.pobierzDane = function(type = 'all', force = false, skipPostCheck = false
                         if (bgIcon) { bgIcon.className = 'material-symbols-outlined icon-sm'; bgIcon.innerText = 'warning'; }
                         if (bgTitle) bgTitle.innerText = 'Zaktualizowano częściowo';
                         if (bgPct) { bgPct.style.color = 'var(--break)'; bgPct.innerText = '100%'; }
-                        if (bgDesc) bgDesc.innerHTML = 'Kasy i stacje są aktualne, natomiast baza pociągów pozostała w trybie offline.';
+                        if (bgDesc) bgDesc.innerHTML = 'Słownik stacji jest aktualny, natomiast baza pociągów pozostała w trybie offline.';
                         if (bgBar) bgBar.style.background = 'var(--break)';
                     } else {
                         bgBanner.style.background = 'var(--closed-bg-subtle)';
@@ -7161,7 +7296,10 @@ window.handlePwaWakeUp = function(reason) {
         nativeWake.getTrackingState().then(function(st) {
             if (st && st.lastCompletedDutyKey && st.lastCompletedDutyKey === savedDutyWake.trainKey) {
                 if (typeof window.handleDutyAutoCompleted === 'function') {
-                    window.handleDutyAutoCompleted(st.lastCompletedDutyReason || 'gps_and_plk', st.lastCompletedDutyStation || savedDutyWake.toStation);
+                    window.handleDutyAutoCompleted(
+                        st.lastCompletedDutyReason || 'hybrid_gps_plk',
+                        st.lastCompletedDutyToStation || st.lastCompletedDutyStation || savedDutyWake.toStation
+                    );
                 }
             }
         }).catch(function() {});
@@ -9040,21 +9178,16 @@ function generujWidokTrasy(pociag, swieto, day, listContainer, mainBox, bestMatc
                 routeGsmR = (stRadioKasa.gsm_r === 1 || stRadioKasa.gsm_r === '1' || stRadioKasa.gsm_r === true) ? 1 : 0;
             }
         }
-        if (window._cachedStationList && window._cachedStationList.length > 0) {
-            const fromDict = window._cachedStationList.find(s => s && (
-                (stacjaEpa && String(s.epa).trim() === stacjaEpa) ||
-                (s.stacja && String(s.stacja).toUpperCase().trim() === stacjaNazwa)
-            ));
-            if (fromDict) {
-                if (!radioChannelStr && (fromDict.kanaly_radiowe || fromDict.radio)) {
-                    radioChannelStr = String(fromDict.kanaly_radiowe || fromDict.radio).trim();
-                }
-                if (!radioMainStr && fromDict.kanal_glowny) {
-                    radioMainStr = String(fromDict.kanal_glowny).trim();
-                }
-                if (!routeGsmR && fromDict.gsm_r !== undefined) {
-                    routeGsmR = (fromDict.gsm_r === 1 || fromDict.gsm_r === '1' || fromDict.gsm_r === true) ? 1 : 0;
-                }
+        const fromDict = window.findStationInDictFast(stacjaNazwa, stacjaEpa);
+        if (fromDict) {
+            if (!radioChannelStr && (fromDict.kanaly_radiowe || fromDict.radio)) {
+                radioChannelStr = String(fromDict.kanaly_radiowe || fromDict.radio).trim();
+            }
+            if (!radioMainStr && fromDict.kanal_glowny) {
+                radioMainStr = String(fromDict.kanal_glowny).trim();
+            }
+            if (!routeGsmR && fromDict.gsm_r !== undefined) {
+                routeGsmR = (fromDict.gsm_r === 1 || fromDict.gsm_r === '1' || fromDict.gsm_r === true) ? 1 : 0;
             }
         }
         const routeRadioInfo = window.parseRadioChannels ? window.parseRadioChannels(radioChannelStr, radioMainStr) : null;
@@ -11959,13 +12092,17 @@ window.locateTrainByGPS = async (silent = false) => {
 
             for (let i = 0; i < currentRows.length; i++) {
                 const row = currentRows[i];
-                if (row.classList.contains('border-crossing-row')) continue;
-                const stationNameCell = row.querySelector('td:first-child'); 
-                if (!stationNameCell) continue;
-                
-                const clickableEl = stationNameCell.querySelector('.station-clickable');
-                const stationName = (clickableEl ? clickableEl.innerText : stationNameCell.innerText).trim().toUpperCase();
-                const stationData = stationsList.find(s => s && s.stacja && s.stacja.toUpperCase() === stationName);
+                if (row.classList.contains('border-crossing-row') || row.classList.contains('zaklad-start-row') || row.classList.contains('zaklad-crossing-row')) continue;
+                const attrName = row.getAttribute('data-stacja-nazwa');
+                let stationName = attrName ? attrName.trim().toUpperCase() : '';
+                if (!stationName) {
+                    const stationNameCell = row.querySelector('td:first-child');
+                    if (!stationNameCell) continue;
+                    const clickableEl = stationNameCell.querySelector('.station-clickable');
+                    stationName = ((clickableEl ? clickableEl.textContent : stationNameCell.textContent) || '').trim().toUpperCase();
+                }
+                if (!stationName) continue;
+                const stationData = window.findStationInDictFast(stationName, null);
 
                 if (stationData) {
                     let stLat = null;
@@ -12074,14 +12211,18 @@ window.locateTrainByGPS = async (silent = false) => {
                         distDiv.className = 'gps-distance-indicator';
                         cellWrapper.appendChild(distDiv);
                     }
-                    distDiv.className = 'gps-distance-indicator' + (isClosest ? ' closest' : '');
-                    distDiv.style.color = distColor;
-                    
-                    const extraText = (isClosest && !isAccurate) ? accuracyText : '';
-                    distDiv.innerHTML = 
-                        '\x3Cspan class="gps-dist-pill" style="background: ' + distBg + '; border: ' + distBorder + '; font-weight: ' + (isClosest ? '800' : '600') + ';"\x3E' +
-                            '\x3Cspan class="material-symbols-outlined icon-sm" style="font-size: 0.95rem;"\x3Enear_me\x3C/span\x3E ~' + rd.distance.toFixed(1) + ' km' +
-                        '\x3C/span\x3E' + extraText;
+                    const distKmText = rd.distance.toFixed(1);
+                    const renderSig = distKmText + '|' + (isClosest ? '1' : '0') + '|' + (isAccurate ? '1' : '0');
+                    if (distDiv.dataset.renderSig !== renderSig) {
+                        distDiv.dataset.renderSig = renderSig;
+                        distDiv.className = 'gps-distance-indicator' + (isClosest ? ' closest' : '');
+                        distDiv.style.color = distColor;
+                        const extraText = (isClosest && !isAccurate) ? accuracyText : '';
+                        distDiv.innerHTML = 
+                            '\x3Cspan class="gps-dist-pill" style="background: ' + distBg + '; border: ' + distBorder + '; font-weight: ' + (isClosest ? '800' : '600') + ';"\x3E' +
+                                '\x3Cspan class="material-symbols-outlined icon-sm" style="font-size: 0.95rem;"\x3Enear_me\x3C/span\x3E ~' + distKmText + ' km' +
+                            '\x3C/span\x3E' + extraText;
+                    }
                 }
             });
 
@@ -12315,17 +12456,22 @@ window.locateTrainByGPS = async (silent = false) => {
             const nativeStops = [];
             for (let i = 0; i < rows.length; i++) {
                 const row = rows[i];
-                if (row.classList.contains('border-crossing-row')) continue;
+                if (row.classList.contains('border-crossing-row') || row.classList.contains('zaklad-start-row') || row.classList.contains('zaklad-crossing-row')) continue;
                 const rowStIdxRaw = row.getAttribute('data-stacja-idx');
                 const rowStIdx = (rowStIdxRaw !== null && rowStIdxRaw !== '') ? parseInt(rowStIdxRaw, 10) : -1;
                 if (isDutyActiveForThisTrain && rowStIdx !== -1 && (rowStIdx < activeDutyForGps.fromIdx || rowStIdx > activeDutyForGps.toIdx)) {
                     continue;
                 }
-                const cell = row.querySelector('td:first-child');
-                if (!cell) continue;
-                const clickable = cell.querySelector('.station-clickable');
-                const stName = (clickable ? clickable.innerText : cell.innerText).trim().toUpperCase();
-                const stObj = stationsList.find(s => s && s.stacja && s.stacja.toUpperCase() === stName);
+                const attrStName = row.getAttribute('data-stacja-nazwa');
+                let stName = attrStName ? attrStName.trim().toUpperCase() : '';
+                if (!stName) {
+                    const cell = row.querySelector('td:first-child');
+                    if (!cell) continue;
+                    const clickable = cell.querySelector('.station-clickable');
+                    stName = ((clickable ? clickable.textContent : cell.textContent) || '').trim().toUpperCase();
+                }
+                if (!stName) continue;
+                const stObj = window.findStationInDictFast(stName, null);
                 if (!stObj) continue;
                 let stLat = null;
                 let stLng = null;
@@ -12557,8 +12703,12 @@ window.resumeNativeTrackingIfActive = async () => {
             return;
         }
         const currentTrainKey = String(window._currentActiveTrainNumber || window.lastSearchedTrainNum || '').trim();
+        const activeDuty = (typeof window.getActiveDuty === 'function') ? window.getActiveDuty() : null;
+        const expectedDutyKey = (activeDuty && String(activeDuty.trainNum || '').trim() === currentTrainKey)
+            ? String(activeDuty.trainKey || '').trim()
+            : '';
         const activeServiceKey = String(st.trainKey || '').trim();
-        if (activeServiceKey && currentTrainKey && activeServiceKey !== currentTrainKey) {
+        if (activeServiceKey && currentTrainKey && activeServiceKey !== currentTrainKey && (!expectedDutyKey || activeServiceKey !== expectedDutyKey)) {
             return;
         }
         if (window.activeTrackingMode !== 'gps' && document.querySelector('.train-route-table')) {
@@ -12873,6 +13023,91 @@ window.syncPwaInstallUi();
 // ==========================================
 // GŁÓWNY SILNIK URUCHAMIAJĄCY (BOOTLOADER)
 // ==========================================
+function _startForegroundAppTimers() {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.removeAttribute('data-page-hidden');
+    }
+
+    if (document.getElementById('dateBar') && !window._zegarInterval) {
+        window._zegarInterval = setInterval(window.initZegar, 1000);
+    }
+
+    if (window._appBooted && !window._trainRefreshInterval) {
+        window._trainRefreshInterval = setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            if (document.getElementById('mainStatusBox')?.style.display === 'block') {
+                if (window.activeTrackingMode === 'time') {
+                    window.locateTrainByTime(true);
+                } else if (window.activeTrackingMode === 'gps') {
+                    const native = window.StacjaNative || window.AkbNative;
+                    if (native && native.isNative && typeof native.getTrackingState === 'function') {
+                        // Na Androidzie natywna usługa strumieniuje GPS co 4 s — nie restartuj jej co 30 s, chyba że została zatrzymana
+                        native.getTrackingState().then((st) => {
+                            if ((!st || !st.running) && window.activeTrackingMode === 'gps' && !document.hidden) {
+                                window.locateTrainByGPS(true);
+                            }
+                        }).catch(() => {});
+                    } else {
+                        window.locateTrainByGPS(true);
+                    }
+                }
+            }
+        }, 30000);
+    }
+
+    if (window._appBooted && !window._bgSyncInterval) {
+        window._bgSyncInterval = setInterval(async () => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            if (window._isSyncingData || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+            const now = Date.now();
+            const lastTrainsSync = localStorage.getItem('TRAINS_SYNC_TIMESTAMP');
+            const trainsTtlStr = localStorage.getItem('TRAINS_SYNC_TTL');
+            const trainsExpired = Boolean(lastTrainsSync && trainsTtlStr && (now - parseInt(lastTrainsSync, 10)) > parseInt(trainsTtlStr, 10));
+            const lastStationsSync = localStorage.getItem('STATIONS_SYNC_TIMESTAMP');
+            const stationsTtlStr = localStorage.getItem('STATIONS_SYNC_TTL');
+            const stationsExpired = Boolean(lastStationsSync && stationsTtlStr && (now - parseInt(lastStationsSync, 10)) > parseInt(stationsTtlStr, 10));
+
+            if (trainsExpired && stationsExpired) {
+                await window.pobierzDane('all');
+            } else if (trainsExpired) {
+                await window.pobierzDane('pociagi');
+            } else if (stationsExpired) {
+                await window.pobierzDane('stacje');
+            }
+        }, 5 * 60 * 1000);
+    }
+}
+
+function _stopForegroundAppTimers() {
+    if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.setAttribute('data-page-hidden', 'true');
+    }
+    if (window._zegarInterval) {
+        clearInterval(window._zegarInterval);
+        window._zegarInterval = null;
+    }
+    if (window._trainRefreshInterval) {
+        clearInterval(window._trainRefreshInterval);
+        window._trainRefreshInterval = null;
+    }
+    if (window._bgSyncInterval) {
+        clearInterval(window._bgSyncInterval);
+        window._bgSyncInterval = null;
+    }
+}
+
+if (typeof document !== 'undefined' && !window._saBatteryTimersVisibilityBound) {
+    window._saBatteryTimersVisibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            _stopForegroundAppTimers();
+        } else {
+            _startForegroundAppTimers();
+        }
+    });
+}
+
 function bootApplication() {
     if (typeof window.updateTelemetryMenuButton === 'function') {
         window.updateTelemetryMenuButton();
@@ -12916,80 +13151,24 @@ function bootApplication() {
         }
     }, 2500);
 
-    if (window._trainRefreshInterval) clearInterval(window._trainRefreshInterval);
-    window._trainRefreshInterval = setInterval(() => {
-        if (document.getElementById('mainStatusBox')?.style.display === 'block') {
-            if (window.activeTrackingMode === 'time') {
-                window.locateTrainByTime(true);
-            } else if (window.activeTrackingMode === 'gps') {
-                window.locateTrainByGPS(true);
-            }
-        }
-    }, 30000);
-
     window.aktualizujPociagiWTle = function() { return window.pobierzDane('pociagi'); };
 
-    if (window._bgSyncInterval) clearInterval(window._bgSyncInterval);
-    window._bgSyncInterval = setInterval(async () => {
-        if (window._isSyncingData || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
-        const now = Date.now();
-        const lastTrainsSync = localStorage.getItem('TRAINS_SYNC_TIMESTAMP');
-        const trainsTtlStr = localStorage.getItem('TRAINS_SYNC_TTL');
-        const trainsExpired = Boolean(lastTrainsSync && trainsTtlStr && (now - parseInt(lastTrainsSync, 10)) > parseInt(trainsTtlStr, 10));
-        const lastStationsSync = localStorage.getItem('STATIONS_SYNC_TIMESTAMP');
-        const stationsTtlStr = localStorage.getItem('STATIONS_SYNC_TTL');
-        const stationsExpired = Boolean(lastStationsSync && stationsTtlStr && (now - parseInt(lastStationsSync, 10)) > parseInt(stationsTtlStr, 10));
-
-        if (trainsExpired && stationsExpired) {
-            await window.pobierzDane('all');
-        } else if (trainsExpired) {
-            await window.pobierzDane('pociagi');
-        } else if (stationsExpired) {
-            await window.pobierzDane('stacje');
-        }
-    }, 5 * 60 * 1000);
+    if (window._trainRefreshInterval) { clearInterval(window._trainRefreshInterval); window._trainRefreshInterval = null; }
+    if (window._bgSyncInterval) { clearInterval(window._bgSyncInterval); window._bgSyncInterval = null; }
+    _startForegroundAppTimers();
 }
 
 function registerAppServiceWorker() {
-    if (window.AkbNative && window.AkbNative.isNative) return;
-    if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
-        const showSwUpdateBanner = () => {
-            const appUpdateBanner = document.getElementById('updateBanner');
-            if (appUpdateBanner) appUpdateBanner.style.display = 'flex';
-            const dbBanner = document.getElementById('dbUpdateBanner');
-            if (dbBanner) dbBanner.style.display = 'none';
-        };
-        if (reg.waiting && navigator.serviceWorker.controller) {
-            showSwUpdateBanner();
-        }
-        reg.onupdatefound = () => {
-            const installingWorker = reg.installing;
-            if (!installingWorker) return;
-            installingWorker.onstatechange = () => {
-                if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                    showSwUpdateBanner();
-                }
-            };
-        };
-    }).catch((err) => {
-        console.warn('[SW] Błąd rejestracji Service Workera:', err);
-    });
-}
-
-if ('serviceWorker' in navigator) {
-    if (document.readyState === 'complete') {
-        registerAppServiceWorker();
-    } else {
-        window.addEventListener('load', registerAppServiceWorker, { once: true });
-    }
+    // W Stacja Alert paczka Android APK działa w 100% offline na lokalnych zasobach Capacitora (dist-web/) + OTA ZIP,
+    // bez zewnętrznego pliku sw.js (pomijamy rejestrację, aby uniknąć błędów 404).
+    return;
 }
 
 try {
     if (document.getElementById('dateBar')) {
         window.initZegar();
-        if (window._zegarInterval) clearInterval(window._zegarInterval);
-        window._zegarInterval = setInterval(window.initZegar, 1000);
+        if (window._zegarInterval) { clearInterval(window._zegarInterval); window._zegarInterval = null; }
+        _startForegroundAppTimers();
         if (typeof window.sprawdzDokladnoscZegara === 'function') {
             setTimeout(function() { window.sprawdzDokladnoscZegara(false); }, 1500);
         }
@@ -13266,7 +13445,7 @@ window.submitTroubleReport = async function() {
             name: name,
             phone: phone,
             desc: desc,
-            version: String(window.APP_VERSION || 'v1.0.4').slice(0, 40),
+            version: String(window.APP_VERSION || 'v1.0.7-BETA').slice(0, 40),
             appBuild: String(window.APP_BUILD || '1').slice(0, 20),
             userSection: String(localStorage.getItem('AKB_USER_SECTION') || 'Nie wybrano').slice(0, 80),
             userAgent: String(navigator.userAgent || 'unknown').slice(0, 350),

@@ -105,8 +105,8 @@ jobs:
         if: steps.check_existing.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v1.0.4-run-{0}', github.run_number) }}
-          name: Stacja Alert ${{ github.ref_type == 'tag' && github.ref_name || format('v1.0.4-run-{0}', github.run_number) }}
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v1.0.7-BETA-run-{0}', github.run_number) }}
+          name: Stacja Alert ${{ github.ref_type == 'tag' && github.ref_name || format('v1.0.7-BETA-run-{0}', github.run_number) }}
           generate_release_notes: true
           files: |
             dist-apk/StacjaAlert-*.apk

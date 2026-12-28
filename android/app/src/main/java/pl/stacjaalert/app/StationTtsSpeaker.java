@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import java.util.Arrays;
@@ -50,6 +51,7 @@ public final class StationTtsSpeaker {
     private static String queuedSpeechText;
     private static boolean queuedCriticalMode = true;
     private static AudioFocusRequest activeFocusRequest;
+    private static PowerManager.WakeLock ttsWakeLock;
     private static final AudioManager.OnAudioFocusChangeListener DUMMY_FOCUS_LISTENER = focusChange -> {};
 
     private StationTtsSpeaker() {}
@@ -182,6 +184,7 @@ public final class StationTtsSpeaker {
         queuedSpeechText = null;
 
         long safeDelay = Math.max(0L, delayMs);
+        acquireTtsWakeLockSafely(safeDelay + 12000L);
         pendingSpeakTask = () -> {
             synchronized (StationTtsSpeaker.class) {
                 pendingSpeakTask = null;
@@ -192,6 +195,7 @@ public final class StationTtsSpeaker {
                     return;
                 }
                 if (!polishSupported || tts == null) {
+                    releaseTtsWakeLockSafely();
                     return;
                 }
                 speakNowInternal(phrase, criticalMode);
@@ -201,11 +205,15 @@ public final class StationTtsSpeaker {
     }
 
     private static void speakNowInternal(String phrase, boolean criticalMode) {
-        if (appContext == null || tts == null || !polishSupported) return;
+        if (appContext == null || tts == null || !polishSupported) {
+            releaseTtsWakeLockSafely();
+            return;
+        }
         if (!canSpeakNow(appContext, criticalMode)) {
             try {
                 BetaLogStore.log(appContext, "info", "tts", "tts_skipped_audio_state", new JSONObject().put("critical", criticalMode));
             } catch (Exception ignored) {}
+            releaseTtsWakeLockSafely();
             return;
         }
 
@@ -293,11 +301,36 @@ public final class StationTtsSpeaker {
         } catch (Exception ignored) {}
     }
 
+    private static void acquireTtsWakeLockSafely(long timeoutMs) {
+        if (appContext == null) return;
+        try {
+            if (ttsWakeLock == null) {
+                PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    ttsWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StacjaAlert:TtsSpeakWakeLock");
+                    ttsWakeLock.setReferenceCounted(false);
+                }
+            }
+            if (ttsWakeLock != null) {
+                ttsWakeLock.acquire(Math.max(3000L, Math.min(25000L, timeoutMs)));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static void releaseTtsWakeLockSafely() {
+        try {
+            if (ttsWakeLock != null && ttsWakeLock.isHeld()) {
+                ttsWakeLock.release();
+            }
+        } catch (Exception ignored) {}
+    }
+
     private static void releaseAudioFocusSafely() {
         if (pendingFocusReleaseTask != null) {
             MAIN_HANDLER.removeCallbacks(pendingFocusReleaseTask);
             pendingFocusReleaseTask = null;
         }
+        releaseTtsWakeLockSafely();
         if (appContext == null) return;
         try {
             AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
