@@ -7,10 +7,11 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
 
 ## 2. Architektura baz danych (Firestore)
 0. **`stacja-alert` (`stacjaDb` — własny, dedykowany projekt Firebase Stacja Alert)**:
-   - `admins/{uid}` — rejestr kont panelu administracyjnego (RBAC): `{ uid, email, displayName, role: 'pending' | 'admin' | 'superadmin', active: boolean, createdAt, lastLoginAt, approvedBy, approvedAt }`. Nowe konta domyślnie zakładane są jako **nieaktywne** (`active: false, role: 'pending'`), a bootstrap Super Adminem jest zweryfikowane konto `piotrrgw@gmail.com`.
-   - `system/config` — własna konfiguracja Stacja Alert (`maintenanceMode`, `maintenanceMessage`, `disableTelemetry`, `announcements`), publiczny `get`, zapis wyłącznie dla aktywnych administratorów (`isActiveAdmin()`).
-   - `system/telemetry/clients/{clientId}` — własna telemetria techniczna Stacja Alert (`sa_*`, rolling 25-elementowa historia, zero PII); zapis z walidacją w `firestore.rules`, odczyt wyłącznie dla aktywnych administratorów, usuwanie wyłącznie dla Super Admina.
-   - `zgloszenia_awarii/{reportId}` — własne zgłoszenia awarii aplikacji Stacja Alert (`create` z walidacją dla klientów; odczyt i aktualizacja statusu/notatki dla aktywnych administratorów; usuwanie dla Super Admina).
+   - `admins/{uid}` — rejestr kont panelu administracyjnego (RBAC modułowe w stylu AKB): `{ uid, email, displayName, provider, role: 'pending' | 'admin' | 'superadmin', active: boolean, modules: ['telemetry', 'reports', 'config'], createdAt, lastLoginAt, updatedAt, updatedBy }`. Nowe konta domyślnie zakładane są jako **nieaktywne z pustą listą modułów** (`active: false, role: 'pending', modules: []`) z twardym powiązaniem `email == request.auth.token.email`; bootstrap Super Adminem jest zweryfikowane konto `piotrrgw@gmail.com`.
+   - `system/config` — własna konfiguracja Stacja Alert (`maintenanceMode`, `maintenanceMessage`, `disableTelemetry`, `announcements` max 20 z pełną walidacją każdego elementu), publiczny `get`, zapis wyłącznie dla `hasModule('config')`.
+   - `system/telemetry/clients/{clientId}` — własna telemetria techniczna Stacja Alert (`sa_*`, rolling 25-elementowa historia, zero PII); zapis z serwerowym kill-switchem (`system/config.disableTelemetry`), serwerowym anty-floodem (`>= 1s`) i walidacją historii; odczyt dla `hasModule('telemetry')`, usuwanie dla `isSuperAdmin()`.
+   - `zgloszenia_awarii/{reportId}` — własne zgłoszenia awarii aplikacji Stacja Alert (`create` z walidacją dla klientów; odczyt i aktualizacja wyłącznie `['status', 'adminNote', 'updatedAt', 'updatedBy']` przez `diff()` dla `hasModule('reports')`; usuwanie dla `isSuperAdmin()`).
+   - `audit_logs/{logId}` — niemodyfikowalny dziennik audytu operacji panelu (`create` dla `isActiveStaff()`, `read` dla `isSuperAdmin()`, `update/delete: false`).
 1. **`asystent-kas-biletowych` (`db` — wyłącznie odczyt metadanych synchronizacji)**:
    - `system/db_status` — znaczniki świeżości baz stacji/pociągów i TTL (z wyłączeniem AKB `maintenanceMode`, `minAppVersion` i ogłoszeń kas).
    - `zgloszenia_aktualizacji` — zgłoszenia kanałów radiowych / GSM-R na stacji.

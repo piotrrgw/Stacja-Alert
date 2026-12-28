@@ -15,6 +15,7 @@ import {
     doc,
     getDoc,
     getDocs,
+    addDoc,
     setDoc,
     updateDoc,
     deleteDoc,
@@ -31,6 +32,12 @@ const STACJA_CONFIG = {
 };
 
 const BOOTSTRAP_SUPERADMIN_EMAIL = "piotrrgw@gmail.com";
+const ALL_MODULES = ["telemetry", "reports", "config"];
+const MODULE_LABELS = {
+    telemetry: "Telemetria",
+    reports: "Zgłoszenia awarii",
+    config: "Konfiguracja i komunikaty"
+};
 
 const app = initializeApp(STACJA_CONFIG);
 const auth = getAuth(app);
@@ -42,6 +49,7 @@ const state = {
     user: null,
     profile: null,
     isSuperAdmin: false,
+    modules: [],
     activeTab: "telemetry",
     telemetryClients: [],
     reports: [],
@@ -54,6 +62,27 @@ const state = {
     },
     admins: []
 };
+
+function hasModule(mod) {
+    if (state.isSuperAdmin) return true;
+    return Array.isArray(state.modules) && state.modules.indexOf(mod) !== -1;
+}
+
+async function writeAuditLog(action, target, details) {
+    if (!state.user || !state.user.email) return;
+    try {
+        await addDoc(collection(db, "audit_logs"), {
+            action: String(action || "action").slice(0, 64),
+            target: String(target || "-").slice(0, 160),
+            details: String(details || "").slice(0, 500),
+            actorEmail: String(state.user.email).slice(0, 160),
+            actorUid: String(state.user.uid).slice(0, 128),
+            createdAt: serverTimestamp()
+        });
+    } catch (e) {
+        console.warn("[StacjaAlert Audit] Nie udało się zapisać logu audytu:", e);
+    }
+}
 
 let toastTimer = null;
 
@@ -171,6 +200,7 @@ async function ensureAdminProfile(user) {
             provider: providerId,
             role: bootstrap ? "superadmin" : "pending",
             active: bootstrap,
+            modules: bootstrap ? ALL_MODULES.slice() : [],
             createdAt: serverTimestamp(),
             lastLoginAt: serverTimestamp()
         };
@@ -181,7 +211,8 @@ async function ensureAdminProfile(user) {
             displayName: newProfile.displayName,
             provider: providerId,
             role: newProfile.role,
-            active: newProfile.active
+            active: newProfile.active,
+            modules: newProfile.modules
         };
     }
 
@@ -193,15 +224,18 @@ async function ensureAdminProfile(user) {
         });
     } catch (e) {}
 
-    if (bootstrap && (!existing.active || existing.role !== "superadmin")) {
+    if (bootstrap && (!existing.active || existing.role !== "superadmin" || !Array.isArray(existing.modules) || existing.modules.length < 3)) {
         try {
             await updateDoc(ref, {
                 active: true,
                 role: "superadmin",
-                updatedAt: serverTimestamp()
+                modules: ALL_MODULES.slice(),
+                updatedAt: serverTimestamp(),
+                updatedBy: String(user.email || "").slice(0, 160)
             });
             existing.active = true;
             existing.role = "superadmin";
+            existing.modules = ALL_MODULES.slice();
         } catch (e) {}
     }
 
@@ -215,7 +249,10 @@ async function loadAllAdminData() {
     const btn = document.getElementById("btnRefreshAllData");
     if (btn) btn.disabled = true;
     try {
-        const tasks = [loadTelemetry(), loadReports(), loadSystemConfig()];
+        const tasks = [];
+        if (hasModule("telemetry")) tasks.push(loadTelemetry());
+        if (hasModule("reports")) tasks.push(loadReports());
+        if (hasModule("config")) tasks.push(loadSystemConfig());
         if (state.isSuperAdmin) tasks.push(loadAdmins());
         await Promise.all(tasks);
     } catch (err) {
@@ -341,6 +378,7 @@ async function deleteTelemetryClient(clientId) {
     if (!state.isSuperAdmin) return;
     if (!window.confirm("Usunąć wpis telemetrii urządzenia " + clientId + "?")) return;
     await deleteDoc(doc(db, "system", "telemetry", "clients", clientId));
+    await writeAuditLog("telemetry_delete", clientId, "Usunięto wpis telemetrii urządzenia.");
     showToast("Usunięto wpis telemetrii.");
     await loadTelemetry();
 }
@@ -419,8 +457,9 @@ async function updateReportStatus(reportId, newStatus) {
         status: newStatus,
         adminNote: noteVal,
         updatedAt: serverTimestamp(),
-        updatedBy: String((state.user && state.user.email) || "admin").slice(0, 160)
+        updatedBy: String((state.user && state.user.email) || "").slice(0, 160)
     });
+    await writeAuditLog("report_status_update", reportId, "Status: " + newStatus);
     showToast("Zapisano status zgłoszenia: " + newStatus);
     await loadReports();
 }
@@ -429,6 +468,7 @@ async function deleteReport(reportId) {
     if (!state.isSuperAdmin) return;
     if (!window.confirm("Trwale usunąć to zgłoszenie awarii?")) return;
     await deleteDoc(doc(db, "zgloszenia_awarii", reportId));
+    await writeAuditLog("report_delete", reportId, "Trwale usunięto zgłoszenie awarii.");
     showToast("Usunięto zgłoszenie.");
     await loadReports();
 }
@@ -489,19 +529,43 @@ function renderSystemConfig() {
     container.innerHTML = html;
 }
 
+function sanitizeAnnouncementsForRules(list) {
+    if (!Array.isArray(list)) return [];
+    const allowedTypes = ["info", "warning", "danger"];
+    return list.slice(0, 20).map(function(a, idx) {
+        const typeVal = allowedTypes.indexOf(a && a.type) !== -1 ? a.type : "info";
+        const createdVal = parseInt(a && a.createdAt, 10);
+        return {
+            id: String((a && a.id) || ("ann_" + Date.now() + "_" + idx)).slice(0, 64),
+            title: String((a && a.title) || "Komunikat").trim().slice(0, 120) || "Komunikat",
+            message: String((a && a.message) || "-").trim().slice(0, 1000) || "-",
+            type: typeVal,
+            active: (a && a.active !== false),
+            createdAt: (createdVal && createdVal > 0) ? createdVal : Date.now()
+        };
+    });
+}
+
 async function saveSystemConfigToFirestore() {
+    const cleanAnn = sanitizeAnnouncementsForRules(state.systemConfig.announcements);
     const payload = {
         maintenanceMode: Boolean(document.getElementById("cfgMaintenanceMode").checked),
         maintenanceMessage: String(document.getElementById("cfgMaintenanceMsg").value || "").trim().slice(0, 500),
         disableTelemetry: Boolean(document.getElementById("cfgDisableTelemetry").checked),
-        announcements: (state.systemConfig.announcements || []).slice(0, 30),
+        announcements: cleanAnn,
         updatedAt: serverTimestamp(),
-        updatedBy: String((state.user && state.user.email) || "admin").slice(0, 160)
+        updatedBy: String((state.user && state.user.email) || "").slice(0, 160)
     };
     await setDoc(doc(db, "system", "config"), payload);
     state.systemConfig.maintenanceMode = payload.maintenanceMode;
     state.systemConfig.maintenanceMessage = payload.maintenanceMessage;
     state.systemConfig.disableTelemetry = payload.disableTelemetry;
+    state.systemConfig.announcements = cleanAnn;
+    await writeAuditLog(
+        "config_update",
+        "system/config",
+        "maintenance=" + payload.maintenanceMode + ", disableTelemetry=" + payload.disableTelemetry + ", announcements=" + cleanAnn.length
+    );
     showToast("Zapisano konfigurację Stacja Alert w Firestore.");
     renderSystemConfig();
 }
@@ -542,14 +606,36 @@ function renderAdmins() {
     let html = "";
     state.admins.forEach(function(a) {
         const isSelf = state.user && a._id === state.user.uid;
+        const isBootstrapRow = String(a.email || "").toLowerCase() === BOOTSTRAP_SUPERADMIN_EMAIL;
         const roleCls = a.role === "superadmin" ? "role-superadmin" : (a.active ? "role-admin" : "role-pending");
         const roleTxt = a.role === "superadmin"
             ? "Super Admin"
             : (a.active ? "Administrator (Aktywny)" : "Nieaktywne (Oczekuje)");
+        const mods = Array.isArray(a.modules) ? a.modules : [];
+
+        let modulesHtml = "";
+        if (a.active && a.role === "admin" && !isSelf) {
+            const checkboxes = ALL_MODULES.map(function(modKey) {
+                const checked = mods.indexOf(modKey) !== -1 ? " checked" : "";
+                return "\x3Clabel style='display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:999px; background:rgba(15,23,42,0.55); border:1px solid var(--border); font-size:0.8rem; cursor:pointer; min-height:36px;'\x3E" +
+                    "\x3Cinput type='checkbox' class='js-admin-mod-chk' data-uid='" + esc(a._id) + "' data-mod='" + esc(modKey) + "'" + checked + "\x3E" +
+                    "\x3Cspan\x3E" + esc(MODULE_LABELS[modKey] || modKey) + "\x3C/span\x3E" +
+                "\x3C/label\x3E";
+            }).join("");
+            modulesHtml = "\x3Cdiv style='margin-top:10px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;'\x3E" +
+                "\x3Cspan style='font-size:0.78rem; color:var(--muted); font-weight:700;'\x3EModuły:\x3C/span\x3E" +
+                checkboxes +
+                "\x3Cbutton type='button' class='btn btn-primary btn-sm js-admin-act' data-uid='" + esc(a._id) + "' data-op='save_modules'\x3EZapisz moduły\x3C/button\x3E" +
+            "\x3C/div\x3E";
+        } else if (a.role === "superadmin") {
+            modulesHtml = "\x3Cdiv style='margin-top:8px; font-size:0.78rem; color:var(--muted);'\x3EModuły: pełny dostęp (wszystkie moduły + zarządzanie kontami)\x3C/div\x3E";
+        }
 
         let actionsHtml = "";
         if (isSelf) {
             actionsHtml = "\x3Cspan style='font-size:0.8rem; color:var(--muted);'\x3ETo jest Twoje bieżące konto\x3C/span\x3E";
+        } else if (isBootstrapRow) {
+            actionsHtml = "\x3Cspan style='font-size:0.8rem; color:var(--muted);'\x3EGłówne konto właściciela (chronione regułami)\x3C/span\x3E";
         } else {
             if (!a.active) {
                 actionsHtml += "\x3Cbutton type='button' class='btn btn-success btn-sm js-admin-act' data-uid='" + esc(a._id) + "' data-op='activate_admin'\x3EAktywuj jako Admin\x3C/button\x3E";
@@ -577,6 +663,7 @@ function renderAdmins() {
                     "\x3Cspan\x3EUtworzono: " + esc(formatDateTime(tsToMs(a.createdAt))) + "\x3C/span\x3E" +
                     "\x3Cspan\x3EOstatnie logowanie: " + esc(formatDateTime(tsToMs(a.lastLoginAt))) + "\x3C/span\x3E" +
                 "\x3C/div\x3E" +
+                modulesHtml +
                 "\x3Cdiv class='item-actions'\x3E" + actionsHtml + "\x3C/div\x3E" +
             "\x3C/div\x3E";
     });
@@ -586,23 +673,39 @@ function renderAdmins() {
 async function handleAdminAccountAction(uid, op) {
     if (!state.isSuperAdmin || !uid) return;
     const ref = doc(db, "admins", uid);
+    const actor = String((state.user && state.user.email) || "").slice(0, 160);
     if (op === "delete") {
         if (!window.confirm("Usunąć profil tego administratora z bazy Firestore?")) return;
         await deleteDoc(ref);
+        await writeAuditLog("admin_delete", uid, "Usunięto konto administratora.");
         showToast("Usunięto konto administratora.");
     } else if (op === "activate_admin") {
-        await updateDoc(ref, { active: true, role: "admin", updatedAt: serverTimestamp() });
+        await updateDoc(ref, { active: true, role: "admin", modules: ALL_MODULES.slice(), updatedAt: serverTimestamp(), updatedBy: actor });
+        await writeAuditLog("admin_activate", uid, "Aktywowano jako admin z modułami: " + ALL_MODULES.join(", "));
         showToast("Aktywowano konto jako Administrator.");
     } else if (op === "deactivate") {
-        await updateDoc(ref, { active: false, role: "pending", updatedAt: serverTimestamp() });
+        await updateDoc(ref, { active: false, role: "pending", modules: [], updatedAt: serverTimestamp(), updatedBy: actor });
+        await writeAuditLog("admin_deactivate", uid, "Dezaktywowano konto i cofnięto moduły.");
         showToast("Konto zostało dezaktywowane.");
     } else if (op === "make_superadmin") {
         if (!window.confirm("Nadać temu kontu pełne uprawnienia Super Administratora?")) return;
-        await updateDoc(ref, { active: true, role: "superadmin", updatedAt: serverTimestamp() });
+        await updateDoc(ref, { active: true, role: "superadmin", modules: ALL_MODULES.slice(), updatedAt: serverTimestamp(), updatedBy: actor });
+        await writeAuditLog("admin_promote_superadmin", uid, "Nadano rolę Super Admin.");
         showToast("Nadano rolę Super Administratora.");
     } else if (op === "make_admin") {
-        await updateDoc(ref, { active: true, role: "admin", updatedAt: serverTimestamp() });
+        await updateDoc(ref, { active: true, role: "admin", modules: ALL_MODULES.slice(), updatedAt: serverTimestamp(), updatedBy: actor });
+        await writeAuditLog("admin_demote_admin", uid, "Zmieniono rolę na Admin.");
         showToast("Zmieniono rolę na Administrator.");
+    } else if (op === "save_modules") {
+        const selected = [];
+        document.querySelectorAll(".js-admin-mod-chk[data-uid='" + uid + "']").forEach(function(chk) {
+            if (chk.checked && ALL_MODULES.indexOf(chk.dataset.mod) !== -1) {
+                selected.push(chk.dataset.mod);
+            }
+        });
+        await updateDoc(ref, { active: true, role: "admin", modules: selected, updatedAt: serverTimestamp(), updatedBy: actor });
+        await writeAuditLog("admin_modules_update", uid, "Moduły: " + (selected.join(", ") || "brak"));
+        showToast("Zapisano moduły dostępu (" + selected.length + ").");
     }
     await loadAdmins();
 }
@@ -799,8 +902,9 @@ async function handleSignedInUser(user) {
         const isSuper = isBootstrapUser(user) || (profile.active === true && profile.role === "superadmin");
         const isActive = isSuper || (profile.active === true && (profile.role === "admin" || profile.role === "superadmin"));
         state.isSuperAdmin = isSuper;
+        state.modules = isSuper ? ALL_MODULES.slice() : (Array.isArray(profile.modules) ? profile.modules : []);
 
-        if (!isActive) {
+        if (!isActive || (!isSuper && state.modules.length === 0)) {
             document.getElementById("pendingUserEmail").textContent = user.email || user.uid;
             setScreen("pending");
             return;
@@ -810,7 +914,19 @@ async function handleSignedInUser(user) {
         const roleBadge = document.getElementById("topbarRoleBadge");
         roleBadge.textContent = isSuper ? "Super Admin" : "Administrator";
         roleBadge.className = isSuper ? "role-badge role-superadmin" : "role-badge role-admin";
-        document.getElementById("navTabAdmins").classList.toggle("hidden", !isSuper);
+
+        const tabVisibility = {
+            telemetry: hasModule("telemetry"),
+            reports: hasModule("reports"),
+            config: hasModule("config"),
+            admins: isSuper
+        };
+        document.querySelectorAll(".nav-tab").forEach(function(btn) {
+            const t = btn.dataset.tab;
+            btn.classList.toggle("hidden", !tabVisibility[t]);
+        });
+        const firstAllowed = ["telemetry", "reports", "config", "admins"].find(function(t) { return tabVisibility[t]; }) || "telemetry";
+        switchTab(firstAllowed);
 
         setScreen("admin");
         await loadAllAdminData();
