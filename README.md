@@ -15,6 +15,11 @@ Zaprojektowana specjalnie pod niezawodne informowanie o zbliżaniu się i wjeźd
   - **OTA (`stacja-alert-web.zip` + SHA-256 + auto-rollback):** natychmiastowa aktualizacja warstwy web bez reinstalacji APK.
   - **Nakładkowa aktualizacja APK:** automatyczne pobranie i instalacja nowej wersji APK gdy wymagane są zmiany natywne.
 
+## Pobieranie i Panel Administracyjny (Firebase Hosting)
+- **Strona pobierania APK + QR:** [https://stacja-alert.web.app](https://stacja-alert.web.app)
+- **Panel administracyjny (Telemetria, Awarie, Komunikaty, Konta):** [https://stacja-alert.web.app/admin.html](https://stacja-alert.web.app/admin.html)
+- Kod hostingu znajduje się w katalogu `hosting/` (całkowicie odseparowanym od `web/`, więc panel admina nigdy nie trafia do paczki APK ani aktualizacji OTA). Nowe konta rejestrowane w panelu domyślnie czekają na zatwierdzenie przez Super Admina.
+
 ## Budowanie lokalne
 Wymagania: Node.js 20+, JDK 21, Android SDK (`ANDROID_HOME` lub `~/Library/Android/sdk`).
 

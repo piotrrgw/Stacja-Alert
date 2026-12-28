@@ -1,0 +1,835 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+    getAuth,
+    onAuthStateChanged,
+    signInWithEmailAndPassword,
+    createUserWithEmailAndPassword,
+    updateProfile,
+    GoogleAuthProvider,
+    signInWithPopup,
+    signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+    getFirestore,
+    collection,
+    doc,
+    getDoc,
+    getDocs,
+    setDoc,
+    updateDoc,
+    deleteDoc,
+    serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const STACJA_CONFIG = {
+    apiKey: "AIzaSyB7BFSstRDo2AlsiaQ0d8FgWgCt5hXJS4w",
+    authDomain: "stacja-alert.firebaseapp.com",
+    projectId: "stacja-alert",
+    storageBucket: "stacja-alert.firebasestorage.app",
+    messagingSenderId: "300602573750",
+    appId: "1:300602573750:web:4f2e5a5c2bf755be933717"
+};
+
+const BOOTSTRAP_SUPERADMIN_EMAIL = "piotrrgw@gmail.com";
+
+const app = initializeApp(STACJA_CONFIG);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: "select_account" });
+
+const state = {
+    user: null,
+    profile: null,
+    isSuperAdmin: false,
+    activeTab: "telemetry",
+    telemetryClients: [],
+    reports: [],
+    reportFilter: "all",
+    systemConfig: {
+        maintenanceMode: false,
+        maintenanceMessage: "",
+        disableTelemetry: false,
+        announcements: []
+    },
+    admins: []
+};
+
+let toastTimer = null;
+
+function esc(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+        .replace(/&/g, "&" + "amp;")
+        .replace(/</g, "&" + "lt;")
+        .replace(/>/g, "&" + "gt;")
+        .replace(/"/g, "&" + "quot;")
+        .replace(/'/g, "&" + "#39;");
+}
+
+function showToast(msg, isError) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = String(msg || "");
+    el.style.borderColor = isError ? "#ef4444" : "#38bdf8";
+    el.classList.remove("hidden");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function() {
+        el.classList.add("hidden");
+    }, 3600);
+}
+
+function showAuthError(msg) {
+    const box = document.getElementById("authErrorBox");
+    if (!box) return;
+    if (!msg) {
+        box.classList.add("hidden");
+        box.textContent = "";
+        return;
+    }
+    box.textContent = msg;
+    box.classList.remove("hidden");
+}
+
+function formatAuthError(err) {
+    const code = err && err.code ? String(err.code) : "";
+    if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+        return "Nieprawidłowy adres e-mail lub hasło.";
+    }
+    if (code === "auth/email-already-in-use") {
+        return "Ten adres e-mail jest już zarejestrowany. Zaloguj się.";
+    }
+    if (code === "auth/weak-password") {
+        return "Hasło jest za słabe (wymagane min. 6 znaków).";
+    }
+    if (code === "auth/popup-closed-by-user") {
+        return "Zamknięto okno logowania Google.";
+    }
+    if (code === "auth/unauthorized-domain") {
+        return "Domena nie jest autoryzowana w Firebase Auth.";
+    }
+    return (err && err.message) ? err.message : "Wystąpił błąd uwierzytelniania.";
+}
+
+function tsToMs(val) {
+    if (!val) return 0;
+    if (typeof val === "number") return val;
+    if (typeof val.toMillis === "function") return val.toMillis();
+    if (typeof val.seconds === "number") return val.seconds * 1000;
+    const p = Date.parse(val);
+    return isNaN(p) ? 0 : p;
+}
+
+function formatDateTime(ms) {
+    if (!ms) return "—";
+    try {
+        return new Date(ms).toLocaleString("pl-PL");
+    } catch (e) {
+        return "—";
+    }
+}
+
+function isBootstrapUser(user) {
+    return Boolean(
+        user &&
+        user.email &&
+        user.email.toLowerCase() === BOOTSTRAP_SUPERADMIN_EMAIL &&
+        user.emailVerified === true
+    );
+}
+
+function setScreen(mode) {
+    document.getElementById("authScreen").classList.toggle("hidden", mode !== "auth");
+    document.getElementById("pendingScreen").classList.toggle("hidden", mode !== "pending");
+    document.getElementById("adminShell").classList.toggle("hidden", mode !== "admin");
+}
+
+function switchTab(tabName) {
+    state.activeTab = tabName;
+    document.querySelectorAll(".nav-tab").forEach(function(btn) {
+        btn.classList.toggle("active", btn.dataset.tab === tabName);
+    });
+    document.getElementById("tabTelemetry").classList.toggle("hidden", tabName !== "telemetry");
+    document.getElementById("tabReports").classList.toggle("hidden", tabName !== "reports");
+    document.getElementById("tabConfig").classList.toggle("hidden", tabName !== "config");
+    document.getElementById("tabAdmins").classList.toggle("hidden", tabName !== "admins");
+}
+
+async function ensureAdminProfile(user) {
+    const ref = doc(db, "admins", user.uid);
+    const snap = await getDoc(ref);
+    const providerId = (user.providerData && user.providerData[0] && user.providerData[0].providerId === "google.com")
+        ? "google"
+        : "password";
+    const bootstrap = isBootstrapUser(user);
+
+    if (!snap.exists()) {
+        const newProfile = {
+            uid: user.uid,
+            email: String(user.email || "").slice(0, 160),
+            displayName: String(user.displayName || "").slice(0, 100),
+            provider: providerId,
+            role: bootstrap ? "superadmin" : "pending",
+            active: bootstrap,
+            createdAt: serverTimestamp(),
+            lastLoginAt: serverTimestamp()
+        };
+        await setDoc(ref, newProfile);
+        return {
+            uid: user.uid,
+            email: newProfile.email,
+            displayName: newProfile.displayName,
+            provider: providerId,
+            role: newProfile.role,
+            active: newProfile.active
+        };
+    }
+
+    const existing = snap.data() || {};
+    try {
+        await updateDoc(ref, {
+            displayName: String(user.displayName || existing.displayName || "").slice(0, 100),
+            lastLoginAt: serverTimestamp()
+        });
+    } catch (e) {}
+
+    if (bootstrap && (!existing.active || existing.role !== "superadmin")) {
+        try {
+            await updateDoc(ref, {
+                active: true,
+                role: "superadmin",
+                updatedAt: serverTimestamp()
+            });
+            existing.active = true;
+            existing.role = "superadmin";
+        } catch (e) {}
+    }
+
+    return existing;
+}
+
+// =============================================================================
+// ŁADOWANIE DANYCH Z FIRESTORE (stacja-alert)
+// =============================================================================
+async function loadAllAdminData() {
+    const btn = document.getElementById("btnRefreshAllData");
+    if (btn) btn.disabled = true;
+    try {
+        const tasks = [loadTelemetry(), loadReports(), loadSystemConfig()];
+        if (state.isSuperAdmin) tasks.push(loadAdmins());
+        await Promise.all(tasks);
+    } catch (err) {
+        console.error(err);
+        showToast("Błąd pobierania danych: " + (err && err.message ? err.message : "brak uprawnień"), true);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function loadTelemetry() {
+    const snap = await getDocs(collection(db, "system", "telemetry", "clients"));
+    const rows = [];
+    snap.forEach(function(d) {
+        const data = d.data() || {};
+        data._id = d.id;
+        data._lastSeenMs = tsToMs(data.lastSeenAt) || 0;
+        rows.push(data);
+    });
+    rows.sort(function(a, b) { return b._lastSeenMs - a._lastSeenMs; });
+    state.telemetryClients = rows;
+    renderTelemetry();
+}
+
+function renderTelemetry() {
+    const all = state.telemetryClients;
+    const now = Date.now();
+    const active24 = all.filter(function(r) { return r._lastSeenMs && (now - r._lastSeenMs) <= 24 * 3600 * 1000; }).length;
+    const active7d = all.filter(function(r) { return r._lastSeenMs && (now - r._lastSeenMs) <= 7 * 24 * 3600 * 1000; }).length;
+    const androidCnt = all.filter(function(r) { return r.platform === "android"; }).length;
+    const webCnt = all.length - androidCnt;
+
+    document.getElementById("countTelemetry").textContent = String(all.length);
+    document.getElementById("kpiTotalDevices").textContent = String(all.length);
+    document.getElementById("kpiActive24h").textContent = String(active24);
+    document.getElementById("kpiActive7d").textContent = String(active7d);
+    document.getElementById("kpiPlatforms").textContent = androidCnt + " / " + webCnt;
+
+    const verMap = {};
+    const secMap = {};
+    all.forEach(function(r) {
+        const vKey = (r.appVersion || "?") + " (b" + (r.appBuild || "?") + ")";
+        verMap[vKey] = (verMap[vKey] || 0) + 1;
+        const sKey = r.userSection || "Nie wybrano";
+        secMap[sKey] = (secMap[sKey] || 0) + 1;
+    });
+
+    const verEl = document.getElementById("versionBreakdownChips");
+    const verEntries = Object.entries(verMap).sort(function(a, b) { return b[1] - a[1]; });
+    verEl.innerHTML = verEntries.length === 0
+        ? "\x3Cspan style='color:var(--muted); font-size:0.84rem;'\x3EBrak danych telemetrii\x3C/span\x3E"
+        : verEntries.map(function(e) {
+            return "\x3Cspan class='stat-chip'\x3E" + esc(e[0]) + ": \x3Cstrong style='color:var(--primary);'\x3E" + e[1] + "\x3C/strong\x3E\x3C/span\x3E";
+        }).join("");
+
+    const secEl = document.getElementById("sectionBreakdownChips");
+    const secEntries = Object.entries(secMap).sort(function(a, b) { return b[1] - a[1]; });
+    secEl.innerHTML = secEntries.length === 0
+        ? "\x3Cspan style='color:var(--muted); font-size:0.84rem;'\x3EBrak danych\x3C/span\x3E"
+        : secEntries.map(function(e) {
+            return "\x3Cspan class='stat-chip'\x3E" + esc(e[0]) + ": \x3Cstrong style='color:var(--ok);'\x3E" + e[1] + "\x3C/strong\x3E\x3C/span\x3E";
+        }).join("");
+
+    const q = String((document.getElementById("telemetrySearch") && document.getElementById("telemetrySearch").value) || "").trim().toLowerCase();
+    const filtered = q ? all.filter(function(r) {
+        const hay = [r.clientId, r.appVersion, r.userSection, r.networkType, r.platform, r.lastUpdateTrigger].join(" ").toLowerCase();
+        return hay.indexOf(q) !== -1;
+    }) : all;
+
+    const tbody = document.getElementById("telemetryTableBody");
+    if (filtered.length === 0) {
+        tbody.innerHTML = "\x3Ctr\x3E\x3Ctd colspan='7' style='text-align:center; color:var(--muted); padding:20px;'\x3EBrak urządzeń pasujących do filtra.\x3C/td\x3E\x3C/tr\x3E";
+        return;
+    }
+
+    let html = "";
+    filtered.forEach(function(r) {
+        const shortId = String(r._id || "").slice(0, 18);
+        const delBtn = state.isSuperAdmin
+            ? " \x3Cbutton type='button' class='btn btn-danger btn-sm js-del-client' data-id='" + esc(r._id) + "' title='Usuń wpis'\x3E\x3Cspan class='material-symbols-outlined' style='font-size:1rem;'\x3Edelete\x3C/span\x3E\x3C/button\x3E"
+            : "";
+        html +=
+            "\x3Ctr\x3E" +
+                "\x3Ctd\x3E\x3Ccode style='font-size:0.8rem;'\x3E" + esc(shortId) + "\x3C/code\x3E\x3Cdiv style='font-size:0.72rem; color:var(--muted);'\x3E" + esc(r.platform || "?") + " • " + esc(r.screenSize || "") + "\x3C/div\x3E\x3C/td\x3E" +
+                "\x3Ctd\x3E\x3Cstrong\x3E" + esc(r.appVersion || "?") + "\x3C/strong\x3E \x3Cspan style='color:var(--muted); font-size:0.78rem;'\x3E(b" + esc(r.appBuild || "?") + " / nat:" + esc(r.nativeVersionCode || "?") + ")\x3C/span\x3E\x3C/td\x3E" +
+                "\x3Ctd\x3E" + esc(r.userSection || "—") + "\x3C/td\x3E" +
+                "\x3Ctd\x3E" + esc(r.networkType || "—") + "\x3C/td\x3E" +
+                "\x3Ctd style='font-size:0.78rem;'\x3E" + esc(r.lastSyncTrains || "Brak") + "\x3C/td\x3E" +
+                "\x3Ctd style='font-size:0.8rem;'\x3E" + esc(r.lastSeen || formatDateTime(r._lastSeenMs)) + "\x3Cdiv style='font-size:0.72rem; color:var(--muted);'\x3E" + esc(r.lastUpdateTrigger || "") + "\x3C/div\x3E\x3C/td\x3E" +
+                "\x3Ctd style='white-space:nowrap;'\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-view-history' data-id='" + esc(r._id) + "'\x3EHistoria\x3C/button\x3E" +
+                    delBtn +
+                "\x3C/td\x3E" +
+            "\x3C/tr\x3E";
+    });
+    tbody.innerHTML = html;
+}
+
+function openClientHistoryModal(clientId) {
+    const item = state.telemetryClients.find(function(c) { return c._id === clientId; });
+    if (!item) return;
+    document.getElementById("historyModalTitle").textContent = "Urządzenie: " + clientId;
+    const hist = Array.isArray(item.history) ? item.history.slice().reverse() : [];
+    let body = "\x3Cdiv style='font-size:0.8rem; color:var(--muted); margin-bottom:12px; word-break:break-all;'\x3EUA: " + esc(item.userAgent || "—") + "\x3C/div\x3E";
+    if (hist.length === 0) {
+        body += "\x3Cp style='color:var(--muted);'\x3EBrak zapisanych zdarzeń.\x3C/p\x3E";
+    } else {
+        hist.forEach(function(h) {
+            body += "\x3Cdiv class='item-card' style='padding:10px;'\x3E" +
+                "\x3Cdiv style='display:flex; justify-content:space-between; gap:8px; font-weight:700; font-size:0.84rem;'\x3E" +
+                    "\x3Cspan\x3E" + esc(h.trigger || "—") + "\x3C/span\x3E" +
+                    "\x3Cspan style='color:var(--primary);'\x3E" + esc(h.time || "—") + "\x3C/span\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv style='font-size:0.76rem; color:var(--muted); margin-top:4px;'\x3EWersja: " + esc(h.version || "?") + " (b" + esc(h.build || "?") + ") • Sieć: " + esc(h.network || "?") + "\x3C/div\x3E" +
+            "\x3C/div\x3E";
+        });
+    }
+    document.getElementById("historyModalBody").innerHTML = body;
+    document.getElementById("historyModal").classList.remove("hidden");
+}
+
+async function deleteTelemetryClient(clientId) {
+    if (!state.isSuperAdmin) return;
+    if (!window.confirm("Usunąć wpis telemetrii urządzenia " + clientId + "?")) return;
+    await deleteDoc(doc(db, "system", "telemetry", "clients", clientId));
+    showToast("Usunięto wpis telemetrii.");
+    await loadTelemetry();
+}
+
+// =============================================================================
+// ZGŁOSZENIA AWARII (zgloszenia_awarii)
+// =============================================================================
+async function loadReports() {
+    const snap = await getDocs(collection(db, "zgloszenia_awarii"));
+    const rows = [];
+    snap.forEach(function(d) {
+        const data = d.data() || {};
+        data._id = d.id;
+        data._ts = tsToMs(data.createdAt) || Number(data.timestamp || 0);
+        rows.push(data);
+    });
+    rows.sort(function(a, b) { return b._ts - a._ts; });
+    state.reports = rows;
+    renderReports();
+}
+
+function renderReports() {
+    const openCount = state.reports.filter(function(r) { return (r.status || "Nowe") === "Nowe"; }).length;
+    const badge = document.getElementById("countReports");
+    badge.textContent = String(openCount);
+    badge.classList.toggle("is-alert", openCount > 0);
+
+    const list = state.reportFilter === "all"
+        ? state.reports
+        : state.reports.filter(function(r) { return (r.status || "Nowe") === state.reportFilter; });
+
+    const container = document.getElementById("reportsListContainer");
+    if (list.length === 0) {
+        container.innerHTML = "\x3Cp style='color:var(--muted); text-align:center; padding:18px;'\x3EBrak zgłoszeń w tej kategorii.\x3C/p\x3E";
+        return;
+    }
+
+    let html = "";
+    list.forEach(function(r) {
+        const st = r.status || "Nowe";
+        const pillCls = st === "Rozwiązane" ? "st-rozwiazane" : (st === "W trakcie" ? "st-trakcie" : "st-nowe");
+        const delBtn = state.isSuperAdmin
+            ? "\x3Cbutton type='button' class='btn btn-danger btn-sm js-del-report' data-id='" + esc(r._id) + "'\x3EUsuń\x3C/button\x3E"
+            : "";
+        html +=
+            "\x3Cdiv class='item-card'\x3E" +
+                "\x3Cdiv class='item-head'\x3E" +
+                    "\x3Cstrong style='font-size:0.96rem;'\x3E" + esc(r.name || "Anonim") + " \x3Ca href='tel:" + esc(r.phone || "") + "' style='color:var(--primary); text-decoration:none; margin-left:6px;'\x3E" + esc(r.phone || "") + "\x3C/a\x3E\x3C/strong\x3E" +
+                    "\x3Cspan class='status-pill " + pillCls + "'\x3E" + esc(st) + "\x3C/span\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv class='item-meta'\x3E" +
+                    "\x3Cspan\x3EData: " + esc(formatDateTime(r._ts)) + "\x3C/span\x3E" +
+                    "\x3Cspan\x3EWersja: " + esc(r.version || "?") + " (b" + esc(r.appBuild || "?") + ")\x3C/span\x3E" +
+                    "\x3Cspan\x3ESekcja: " + esc(r.userSection || "—") + "\x3C/span\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv style='font-size:0.9rem; line-height:1.5; white-space:pre-line; background:rgba(0,0,0,0.22); padding:10px 12px; border-radius:8px;'\x3E" + esc(r.desc || "") + "\x3C/div\x3E" +
+                "\x3Cdiv class='field' style='margin-top:10px; margin-bottom:0;'\x3E" +
+                    "\x3Clabel\x3ENotatka administratora\x3C/label\x3E" +
+                    "\x3Cinput type='text' class='js-report-note' data-id='" + esc(r._id) + "' value='" + esc(r.adminNote || "") + "' maxlength='1000' placeholder='Dodaj notatkę wewnętrzną...'\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv class='item-actions'\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-set-report-status' data-id='" + esc(r._id) + "' data-status='Nowe'\x3ENowe\x3C/button\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-warning btn-sm js-set-report-status' data-id='" + esc(r._id) + "' data-status='W trakcie'\x3EW trakcie\x3C/button\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-success btn-sm js-set-report-status' data-id='" + esc(r._id) + "' data-status='Rozwiązane'\x3ERozwiązane\x3C/button\x3E" +
+                    delBtn +
+                "\x3C/div\x3E" +
+            "\x3C/div\x3E";
+    });
+    container.innerHTML = html;
+}
+
+async function updateReportStatus(reportId, newStatus) {
+    const noteEl = document.querySelector(".js-report-note[data-id='" + reportId + "']");
+    const noteVal = noteEl ? String(noteEl.value || "").trim().slice(0, 1000) : "";
+    await updateDoc(doc(db, "zgloszenia_awarii", reportId), {
+        status: newStatus,
+        adminNote: noteVal,
+        updatedAt: serverTimestamp(),
+        updatedBy: String((state.user && state.user.email) || "admin").slice(0, 160)
+    });
+    showToast("Zapisano status zgłoszenia: " + newStatus);
+    await loadReports();
+}
+
+async function deleteReport(reportId) {
+    if (!state.isSuperAdmin) return;
+    if (!window.confirm("Trwale usunąć to zgłoszenie awarii?")) return;
+    await deleteDoc(doc(db, "zgloszenia_awarii", reportId));
+    showToast("Usunięto zgłoszenie.");
+    await loadReports();
+}
+
+// =============================================================================
+// KONFIGURACJA I KOMUNIKATY (system/config)
+// =============================================================================
+async function loadSystemConfig() {
+    const snap = await getDoc(doc(db, "system", "config"));
+    if (snap.exists()) {
+        const d = snap.data() || {};
+        state.systemConfig = {
+            maintenanceMode: Boolean(d.maintenanceMode),
+            maintenanceMessage: String(d.maintenanceMessage || ""),
+            disableTelemetry: Boolean(d.disableTelemetry),
+            announcements: Array.isArray(d.announcements) ? d.announcements : []
+        };
+    } else {
+        state.systemConfig = {
+            maintenanceMode: false,
+            maintenanceMessage: "",
+            disableTelemetry: false,
+            announcements: []
+        };
+    }
+    renderSystemConfig();
+}
+
+function renderSystemConfig() {
+    document.getElementById("cfgMaintenanceMode").checked = state.systemConfig.maintenanceMode;
+    document.getElementById("cfgMaintenanceMsg").value = state.systemConfig.maintenanceMessage;
+    document.getElementById("cfgDisableTelemetry").checked = state.systemConfig.disableTelemetry;
+
+    const container = document.getElementById("announcementsListContainer");
+    const list = state.systemConfig.announcements;
+    if (!list || list.length === 0) {
+        container.innerHTML = "\x3Cp style='color:var(--muted); font-size:0.86rem;'\x3EBrak aktywnych komunikatów w aplikacji Stacja Alert.\x3C/p\x3E";
+        return;
+    }
+
+    let html = "";
+    list.forEach(function(a, idx) {
+        const isActive = a.active !== false;
+        const typeLabel = a.type === "danger" ? "Pilny alarm" : (a.type === "warning" ? "Ostrzeżenie" : "Informacja");
+        html +=
+            "\x3Cdiv class='item-card'\x3E" +
+                "\x3Cdiv class='item-head'\x3E" +
+                    "\x3Cstrong\x3E" + esc(a.title || "Komunikat") + "\x3C/strong\x3E" +
+                    "\x3Cspan class='status-pill " + (isActive ? "st-rozwiazane" : "st-nowe") + "'\x3E" + (isActive ? "Widoczny" : "Ukryty") + " • " + esc(typeLabel) + "\x3C/span\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv style='font-size:0.86rem; color:var(--muted); white-space:pre-line;'\x3E" + esc(a.message || "") + "\x3C/div\x3E" +
+                "\x3Cdiv class='item-actions'\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-toggle-ann' data-idx='" + idx + "'\x3E" + (isActive ? "Ukryj" : "Aktywuj") + "\x3C/button\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-danger btn-sm js-del-ann' data-idx='" + idx + "'\x3EUsuń\x3C/button\x3E" +
+                "\x3C/div\x3E" +
+            "\x3C/div\x3E";
+    });
+    container.innerHTML = html;
+}
+
+async function saveSystemConfigToFirestore() {
+    const payload = {
+        maintenanceMode: Boolean(document.getElementById("cfgMaintenanceMode").checked),
+        maintenanceMessage: String(document.getElementById("cfgMaintenanceMsg").value || "").trim().slice(0, 500),
+        disableTelemetry: Boolean(document.getElementById("cfgDisableTelemetry").checked),
+        announcements: (state.systemConfig.announcements || []).slice(0, 30),
+        updatedAt: serverTimestamp(),
+        updatedBy: String((state.user && state.user.email) || "admin").slice(0, 160)
+    };
+    await setDoc(doc(db, "system", "config"), payload);
+    state.systemConfig.maintenanceMode = payload.maintenanceMode;
+    state.systemConfig.maintenanceMessage = payload.maintenanceMessage;
+    state.systemConfig.disableTelemetry = payload.disableTelemetry;
+    showToast("Zapisano konfigurację Stacja Alert w Firestore.");
+    renderSystemConfig();
+}
+
+// =============================================================================
+// ZARZĄDZANIE KONTAMI ADMINISTRATORÓW (SUPER ADMIN ONLY)
+// =============================================================================
+async function loadAdmins() {
+    if (!state.isSuperAdmin) return;
+    const snap = await getDocs(collection(db, "admins"));
+    const rows = [];
+    snap.forEach(function(d) {
+        const data = d.data() || {};
+        data._id = d.id;
+        rows.push(data);
+    });
+    rows.sort(function(a, b) {
+        if (!a.active && b.active) return -1;
+        if (a.active && !b.active) return 1;
+        return String(a.email || "").localeCompare(String(b.email || ""));
+    });
+    state.admins = rows;
+    renderAdmins();
+}
+
+function renderAdmins() {
+    const pendingCnt = state.admins.filter(function(a) { return !a.active; }).length;
+    const badge = document.getElementById("countPendingAdmins");
+    badge.textContent = String(pendingCnt);
+    badge.classList.toggle("is-alert", pendingCnt > 0);
+
+    const container = document.getElementById("adminsListContainer");
+    if (state.admins.length === 0) {
+        container.innerHTML = "\x3Cp style='color:var(--muted);'\x3EBrak kont.\x3C/p\x3E";
+        return;
+    }
+
+    let html = "";
+    state.admins.forEach(function(a) {
+        const isSelf = state.user && a._id === state.user.uid;
+        const roleCls = a.role === "superadmin" ? "role-superadmin" : (a.active ? "role-admin" : "role-pending");
+        const roleTxt = a.role === "superadmin"
+            ? "Super Admin"
+            : (a.active ? "Administrator (Aktywny)" : "Nieaktywne (Oczekuje)");
+
+        let actionsHtml = "";
+        if (isSelf) {
+            actionsHtml = "\x3Cspan style='font-size:0.8rem; color:var(--muted);'\x3ETo jest Twoje bieżące konto\x3C/span\x3E";
+        } else {
+            if (!a.active) {
+                actionsHtml += "\x3Cbutton type='button' class='btn btn-success btn-sm js-admin-act' data-uid='" + esc(a._id) + "' data-op='activate_admin'\x3EAktywuj jako Admin\x3C/button\x3E";
+            } else {
+                actionsHtml += "\x3Cbutton type='button' class='btn btn-warning btn-sm js-admin-act' data-uid='" + esc(a._id) + "' data-op='deactivate'\x3EDezaktywuj\x3C/button\x3E";
+            }
+            if (a.role !== "superadmin") {
+                actionsHtml += "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-admin-act' data-uid='" + esc(a._id) + "' data-op='make_superadmin'\x3ENadaj Super Admina\x3C/button\x3E";
+            } else {
+                actionsHtml += "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-admin-act' data-uid='" + esc(a._id) + "' data-op='make_admin'\x3EZmień na Admina\x3C/button\x3E";
+            }
+            actionsHtml += "\x3Cbutton type='button' class='btn btn-danger btn-sm js-admin-act' data-uid='" + esc(a._id) + "' data-op='delete'\x3EUsuń\x3C/button\x3E";
+        }
+
+        html +=
+            "\x3Cdiv class='item-card'\x3E" +
+                "\x3Cdiv class='item-head'\x3E" +
+                    "\x3Cdiv\x3E" +
+                        "\x3Cstrong\x3E" + esc(a.displayName || a.email || a._id) + "\x3C/strong\x3E" +
+                        "\x3Cdiv style='font-size:0.8rem; color:var(--muted);'\x3E" + esc(a.email || "") + " • " + esc(a.provider || "password") + "\x3C/div\x3E" +
+                    "\x3C/div\x3E" +
+                    "\x3Cspan class='role-badge " + roleCls + "'\x3E" + esc(roleTxt) + "\x3C/span\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv class='item-meta'\x3E" +
+                    "\x3Cspan\x3EUtworzono: " + esc(formatDateTime(tsToMs(a.createdAt))) + "\x3C/span\x3E" +
+                    "\x3Cspan\x3EOstatnie logowanie: " + esc(formatDateTime(tsToMs(a.lastLoginAt))) + "\x3C/span\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv class='item-actions'\x3E" + actionsHtml + "\x3C/div\x3E" +
+            "\x3C/div\x3E";
+    });
+    container.innerHTML = html;
+}
+
+async function handleAdminAccountAction(uid, op) {
+    if (!state.isSuperAdmin || !uid) return;
+    const ref = doc(db, "admins", uid);
+    if (op === "delete") {
+        if (!window.confirm("Usunąć profil tego administratora z bazy Firestore?")) return;
+        await deleteDoc(ref);
+        showToast("Usunięto konto administratora.");
+    } else if (op === "activate_admin") {
+        await updateDoc(ref, { active: true, role: "admin", updatedAt: serverTimestamp() });
+        showToast("Aktywowano konto jako Administrator.");
+    } else if (op === "deactivate") {
+        await updateDoc(ref, { active: false, role: "pending", updatedAt: serverTimestamp() });
+        showToast("Konto zostało dezaktywowane.");
+    } else if (op === "make_superadmin") {
+        if (!window.confirm("Nadać temu kontu pełne uprawnienia Super Administratora?")) return;
+        await updateDoc(ref, { active: true, role: "superadmin", updatedAt: serverTimestamp() });
+        showToast("Nadano rolę Super Administratora.");
+    } else if (op === "make_admin") {
+        await updateDoc(ref, { active: true, role: "admin", updatedAt: serverTimestamp() });
+        showToast("Zmieniono rolę na Administrator.");
+    }
+    await loadAdmins();
+}
+
+// =============================================================================
+// ZDARZENIA UI I AUTH
+// =============================================================================
+function bindUiEvents() {
+    document.getElementById("tabLoginBtn").addEventListener("click", function() {
+        showAuthError("");
+        document.getElementById("tabLoginBtn").classList.add("active");
+        document.getElementById("tabRegisterBtn").classList.remove("active");
+        document.getElementById("loginForm").classList.remove("hidden");
+        document.getElementById("registerForm").classList.add("hidden");
+    });
+
+    document.getElementById("tabRegisterBtn").addEventListener("click", function() {
+        showAuthError("");
+        document.getElementById("tabRegisterBtn").classList.add("active");
+        document.getElementById("tabLoginBtn").classList.remove("active");
+        document.getElementById("registerForm").classList.remove("hidden");
+        document.getElementById("loginForm").classList.add("hidden");
+    });
+
+    document.getElementById("btnGoogleLogin").addEventListener("click", async function() {
+        showAuthError("");
+        try {
+            await signInWithPopup(auth, googleProvider);
+        } catch (err) {
+            showAuthError(formatAuthError(err));
+        }
+    });
+
+    document.getElementById("loginForm").addEventListener("submit", async function(ev) {
+        ev.preventDefault();
+        showAuthError("");
+        const email = document.getElementById("loginEmail").value.trim();
+        const pass = document.getElementById("loginPassword").value;
+        try {
+            await signInWithEmailAndPassword(auth, email, pass);
+        } catch (err) {
+            showAuthError(formatAuthError(err));
+        }
+    });
+
+    document.getElementById("registerForm").addEventListener("submit", async function(ev) {
+        ev.preventDefault();
+        showAuthError("");
+        const name = document.getElementById("regName").value.trim().slice(0, 100);
+        const email = document.getElementById("regEmail").value.trim();
+        const pass = document.getElementById("regPassword").value;
+        try {
+            const cred = await createUserWithEmailAndPassword(auth, email, pass);
+            if (cred.user && name) {
+                try { await updateProfile(cred.user, { displayName: name }); } catch (e) {}
+            }
+            showToast("Konto zostało utworzone i oczekuje na aktywację przez Super Admina.");
+        } catch (err) {
+            showAuthError(formatAuthError(err));
+        }
+    });
+
+    const doLogout = async function() {
+        await signOut(auth);
+        state.user = null;
+        state.profile = null;
+        state.isSuperAdmin = false;
+        setScreen("auth");
+    };
+    document.getElementById("btnAdminLogout").addEventListener("click", doLogout);
+    document.getElementById("btnPendingLogout").addEventListener("click", doLogout);
+
+    document.getElementById("btnCheckActivation").addEventListener("click", async function() {
+        if (!state.user) return;
+        await handleSignedInUser(state.user);
+    });
+
+    document.getElementById("btnRefreshAllData").addEventListener("click", loadAllAdminData);
+
+    document.querySelectorAll(".nav-tab").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+            switchTab(btn.dataset.tab);
+        });
+    });
+
+    document.getElementById("telemetrySearch").addEventListener("input", renderTelemetry);
+
+    document.getElementById("telemetryTableBody").addEventListener("click", function(ev) {
+        const histBtn = ev.target.closest(".js-view-history");
+        if (histBtn) {
+            openClientHistoryModal(histBtn.dataset.id);
+            return;
+        }
+        const delBtn = ev.target.closest(".js-del-client");
+        if (delBtn) {
+            deleteTelemetryClient(delBtn.dataset.id);
+        }
+    });
+
+    document.getElementById("btnCloseHistoryModal").addEventListener("click", function() {
+        document.getElementById("historyModal").classList.add("hidden");
+    });
+
+    document.getElementById("reportFilterBtns").addEventListener("click", function(ev) {
+        const btn = ev.target.closest("button[data-filter]");
+        if (!btn) return;
+        state.reportFilter = btn.dataset.filter;
+        document.querySelectorAll("#reportFilterBtns button").forEach(function(b) {
+            b.className = b.dataset.filter === state.reportFilter ? "btn btn-primary btn-sm" : "btn btn-ghost btn-sm";
+        });
+        renderReports();
+    });
+
+    document.getElementById("reportsListContainer").addEventListener("click", function(ev) {
+        const stBtn = ev.target.closest(".js-set-report-status");
+        if (stBtn) {
+            updateReportStatus(stBtn.dataset.id, stBtn.dataset.status).catch(function(e) {
+                showToast("Błąd zapisu statusu: " + e.message, true);
+            });
+            return;
+        }
+        const delBtn = ev.target.closest(".js-del-report");
+        if (delBtn) {
+            deleteReport(delBtn.dataset.id).catch(function(e) {
+                showToast("Błąd usuwania: " + e.message, true);
+            });
+        }
+    });
+
+    document.getElementById("btnSaveSystemConfig").addEventListener("click", function() {
+        saveSystemConfigToFirestore().catch(function(e) {
+            showToast("Błąd zapisu konfiguracji: " + e.message, true);
+        });
+    });
+
+    document.getElementById("btnAddAnnouncement").addEventListener("click", function() {
+        const title = String(document.getElementById("annTitle").value || "").trim();
+        const message = String(document.getElementById("annMessage").value || "").trim();
+        const type = String(document.getElementById("annType").value || "info");
+        if (!title || !message) {
+            showToast("Wpisz tytuł oraz treść komunikatu.", true);
+            return;
+        }
+        state.systemConfig.announcements.unshift({
+            id: "ann_" + Date.now(),
+            title: title.slice(0, 120),
+            message: message.slice(0, 1000),
+            type: type,
+            active: true,
+            createdAt: Date.now()
+        });
+        document.getElementById("annTitle").value = "";
+        document.getElementById("annMessage").value = "";
+        saveSystemConfigToFirestore().catch(function(e) {
+            showToast("Błąd zapisu komunikatu: " + e.message, true);
+        });
+    });
+
+    document.getElementById("announcementsListContainer").addEventListener("click", function(ev) {
+        const tBtn = ev.target.closest(".js-toggle-ann");
+        if (tBtn) {
+            const idx = parseInt(tBtn.dataset.idx, 10);
+            const item = state.systemConfig.announcements[idx];
+            if (item) {
+                item.active = (item.active === false);
+                saveSystemConfigToFirestore().catch(function(e) { showToast(e.message, true); });
+            }
+            return;
+        }
+        const dBtn = ev.target.closest(".js-del-ann");
+        if (dBtn) {
+            const idx = parseInt(dBtn.dataset.idx, 10);
+            if (!isNaN(idx)) {
+                state.systemConfig.announcements.splice(idx, 1);
+                saveSystemConfigToFirestore().catch(function(e) { showToast(e.message, true); });
+            }
+        }
+    });
+
+    document.getElementById("adminsListContainer").addEventListener("click", function(ev) {
+        const btn = ev.target.closest(".js-admin-act");
+        if (!btn) return;
+        handleAdminAccountAction(btn.dataset.uid, btn.dataset.op).catch(function(e) {
+            showToast("Błąd operacji na koncie: " + e.message, true);
+        });
+    });
+}
+
+async function handleSignedInUser(user) {
+    state.user = user;
+    try {
+        const profile = await ensureAdminProfile(user);
+        state.profile = profile;
+        const isSuper = isBootstrapUser(user) || (profile.active === true && profile.role === "superadmin");
+        const isActive = isSuper || (profile.active === true && (profile.role === "admin" || profile.role === "superadmin"));
+        state.isSuperAdmin = isSuper;
+
+        if (!isActive) {
+            document.getElementById("pendingUserEmail").textContent = user.email || user.uid;
+            setScreen("pending");
+            return;
+        }
+
+        document.getElementById("topbarUserEmail").textContent = user.email || user.uid;
+        const roleBadge = document.getElementById("topbarRoleBadge");
+        roleBadge.textContent = isSuper ? "Super Admin" : "Administrator";
+        roleBadge.className = isSuper ? "role-badge role-superadmin" : "role-badge role-admin";
+        document.getElementById("navTabAdmins").classList.toggle("hidden", !isSuper);
+
+        setScreen("admin");
+        await loadAllAdminData();
+    } catch (err) {
+        console.error(err);
+        showAuthError("Błąd profilu administratora: " + (err && err.message ? err.message : "odmowa dostępu"));
+        setScreen("auth");
+    }
+}
+
+bindUiEvents();
+
+onAuthStateChanged(auth, function(user) {
+    if (!user) {
+        state.user = null;
+        state.profile = null;
+        state.isSuperAdmin = false;
+        setScreen("auth");
+        return;
+    }
+    handleSignedInUser(user);
+});

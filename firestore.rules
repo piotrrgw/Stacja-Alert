@@ -4,54 +4,76 @@ rules_version = '2';
 // Assumed Data Model — Stacja Alert (project: stacja-alert)
 // ===============================================================
 //
+// Collection: admins/{uid}
+//   - uid: string (required, immutable, == {uid})
+//   - email: string (required, immutable, 3..160 chars)
+//   - displayName: string (required, 0..100 chars)
+//   - provider: string (required, 'google' | 'password')
+//   - role: string (required, 'pending' | 'admin' | 'superadmin')
+//   - active: bool (required; forced false on non-bootstrap self-create)
+//   - note: string (optional, 0..300 chars)
+//   - createdAt: timestamp (required, immutable)
+//   - lastLoginAt: timestamp (required)
+//   - updatedAt: timestamp (optional)
+//
 // Document: system/config
-//   - maintenanceMode: bool (optional) — global maintenance lock for Stacja Alert
-//   - maintenanceMessage: string (optional) — message displayed during maintenance
-//   - disableTelemetry: bool (optional) — remote kill-switch for Stacja Alert telemetry
-//   - announcements: list (optional) — Stacja Alert operational notices (no PII)
-//   Access: public get only (no list, no client writes; managed via Firebase Console/Admin)
+//   - maintenanceMode: bool (required)
+//   - maintenanceMessage: string (required, 0..500 chars)
+//   - disableTelemetry: bool (required)
+//   - announcements: list (required, max 30 items)
+//   - updatedAt: timestamp (required)
+//   - updatedBy: string (required, 1..160 chars)
 //
 // Collection: system/telemetry/clients/{clientId}
-//   Document ID: sa_<random> (8-64 chars, matches clientId field)
-//   Fields (strictly validated on create and update, no PII):
-//     - clientId: string (required, immutable, matches path)
-//     - appName: string (required, == 'Stacja Alert')
-//     - appVersion: string (required, 1..32 chars)
-//     - appBuild: int (required, 1..100000)
-//     - nativeVersionCode: int (required, 1..100000)
-//     - platform: string (required, 'android' | 'web')
-//     - userSection: string (required, 1..80 chars)
-//     - userAgent: string (required, 1..350 chars)
-//     - screenSize: string (required, 1..32 chars)
-//     - networkType: string (required, 1..64 chars)
-//     - theme: string (required, 'dark' | 'light')
-//     - lastSyncStations: string (required, 1..64 chars)
-//     - lastSyncTrains: string (required, 1..64 chars)
-//     - lastUpdateTrigger: string (required, 1..64 chars)
-//     - lastSeen: string (required, 1..64 chars)
-//     - lastSeenAt: timestamp (required, == request.time)
-//     - history: list (required, max 60 items)
-//   Access: client create & update only (no client read/list/delete)
+//   - clientId: string (required, immutable, matches ^sa_[a-zA-Z0-9_-]{8,56}$)
+//   - appName: string (required, == 'Stacja Alert')
+//   - appVersion, appBuild, nativeVersionCode, platform, userSection,
+//     userAgent, screenSize, networkType, theme, lastSyncStations,
+//     lastSyncTrains, lastUpdateTrigger, lastSeen, lastSeenAt, history (<= 60)
 //
 // Collection: zgloszenia_awarii/{reportId}
-//   Fields (strictly validated on create, contains contact PII so read is denied):
-//     - appName: string (required, == 'Stacja Alert')
-//     - name: string (required, 1..100 chars)
-//     - phone: string (required, 3..40 chars)
-//     - desc: string (required, 3..2000 chars)
-//     - version: string (required, 1..40 chars)
-//     - appBuild: string (required, 1..20 chars)
-//     - userSection: string (required, 1..80 chars)
-//     - userAgent: string (required, 1..350 chars)
-//     - status: string (required, == 'Nowe')
-//     - timestamp: int (required, > 0)
-//     - createdAt: timestamp (required, == request.time)
-//   Access: client create only (no client read/update/delete)
+//   - appName, name, phone, desc, version, appBuild, userSection,
+//     userAgent, status ('Nowe' | 'W trakcie' | 'Rozwiązane'),
+//     timestamp, createdAt, plus optional adminNote, updatedAt, updatedBy
 //
 // ===============================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'piotrrgw@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function adminDocExists(uid) {
+      return exists(/databases/$(database)/documents/admins/$(uid));
+    }
+
+    function adminDoc(uid) {
+      return get(/databases/$(database)/documents/admins/$(uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapSuperAdmin()
+        || (isSignedIn()
+          && adminDocExists(request.auth.uid)
+          && adminDoc(request.auth.uid).active == true
+          && adminDoc(request.auth.uid).role == 'superadmin');
+    }
+
+    function isActiveAdmin() {
+      return isSuperAdmin()
+        || (isSignedIn()
+          && adminDocExists(request.auth.uid)
+          && adminDoc(request.auth.uid).active == true
+          && adminDoc(request.auth.uid).role in ['admin', 'superadmin']);
+    }
 
     function hasOnlyAllowedFields(fields) {
       return request.resource.data.keys().hasOnly(fields);
@@ -65,6 +87,83 @@ service cloud.firestore {
       return request.resource.data[field] is string
         && request.resource.data[field].size() >= minLen
         && request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidAdminCreate(uid) {
+      let allowed = [
+        'uid', 'email', 'displayName', 'provider', 'role', 'active',
+        'note', 'createdAt', 'lastLoginAt'
+      ];
+      let req = [
+        'uid', 'email', 'displayName', 'provider', 'role', 'active',
+        'createdAt', 'lastLoginAt'
+      ];
+      let isBootstrapRoleOk = isBootstrapSuperAdmin()
+        && request.resource.data.role == 'superadmin'
+        && request.resource.data.active == true;
+      let isPendingRoleOk = request.resource.data.role == 'pending'
+        && request.resource.data.active == false;
+      return isSignedIn()
+        && request.auth.uid == uid
+        && hasOnlyAllowedFields(allowed)
+        && hasRequiredFields(req)
+        && request.resource.data.uid == uid
+        && validStr('email', 3, 160)
+        && validStr('displayName', 0, 100)
+        && request.resource.data.provider in ['google', 'password']
+        && (!('note' in request.resource.data) || validStr('note', 0, 300))
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastLoginAt == request.time
+        && (isBootstrapRoleOk || isPendingRoleOk);
+    }
+
+    function isValidAdminSelfUpdate(uid) {
+      let allowed = [
+        'uid', 'email', 'displayName', 'provider', 'role', 'active',
+        'note', 'createdAt', 'lastLoginAt', 'updatedAt'
+      ];
+      return isSignedIn()
+        && request.auth.uid == uid
+        && hasOnlyAllowedFields(allowed)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.active == resource.data.active
+        && validStr('displayName', 0, 100)
+        && request.resource.data.lastLoginAt == request.time;
+    }
+
+    function isValidSuperAdminUpdate(uid) {
+      let allowed = [
+        'uid', 'email', 'displayName', 'provider', 'role', 'active',
+        'note', 'createdAt', 'lastLoginAt', 'updatedAt'
+      ];
+      return isSuperAdmin()
+        && hasOnlyAllowedFields(allowed)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.role in ['pending', 'admin', 'superadmin']
+        && request.resource.data.active is bool
+        && (!('note' in request.resource.data) || validStr('note', 0, 300))
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function isValidSystemConfig() {
+      let allowed = [
+        'maintenanceMode', 'maintenanceMessage', 'disableTelemetry',
+        'announcements', 'updatedAt', 'updatedBy'
+      ];
+      return hasOnlyAllowedFields(allowed)
+        && hasRequiredFields(allowed)
+        && request.resource.data.maintenanceMode is bool
+        && validStr('maintenanceMessage', 0, 500)
+        && request.resource.data.disableTelemetry is bool
+        && request.resource.data.announcements is list
+        && request.resource.data.announcements.size() <= 30
+        && request.resource.data.updatedAt == request.time
+        && validStr('updatedBy', 1, 160);
     }
 
     function isValidTelemetryClient(clientId) {
@@ -102,7 +201,7 @@ service cloud.firestore {
         && request.resource.data.history.size() <= 60;
     }
 
-    function isValidTroubleReport() {
+    function isValidTroubleReportCreate() {
       let allowed = [
         'appName', 'name', 'phone', 'desc', 'version', 'appBuild',
         'userSection', 'userAgent', 'status', 'timestamp', 'createdAt'
@@ -123,24 +222,57 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
-    // 1. Konfiguracja i komunikaty operacyjne Stacja Alert (tylko pojedynczy odczyt get)
-    match /system/config {
-      allow get: if true;
-      allow list, create, update, delete: if false;
+    function isValidTroubleReportAdminUpdate() {
+      let allowed = [
+        'appName', 'name', 'phone', 'desc', 'version', 'appBuild',
+        'userSection', 'userAgent', 'status', 'timestamp', 'createdAt',
+        'adminNote', 'updatedAt', 'updatedBy'
+      ];
+      return hasOnlyAllowedFields(allowed)
+        && request.resource.data.appName == resource.data.appName
+        && request.resource.data.name == resource.data.name
+        && request.resource.data.phone == resource.data.phone
+        && request.resource.data.desc == resource.data.desc
+        && request.resource.data.timestamp == resource.data.timestamp
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.status in ['Nowe', 'W trakcie', 'Rozwiązane']
+        && (!('adminNote' in request.resource.data) || validStr('adminNote', 0, 1000))
+        && request.resource.data.updatedAt == request.time
+        && validStr('updatedBy', 1, 160);
     }
 
-    // 2. Własna telemetria techniczna Stacja Alert (tylko zapis z walidacją; zero odczytu/usuwania z klienta)
+    // 1. Konta administratorów (domyślnie nieaktywne; aktywacja wyłącznie przez Super Admina)
+    match /admins/{uid} {
+      allow get: if isSuperAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow list: if isSuperAdmin();
+      allow create: if isValidAdminCreate(uid);
+      allow update: if isValidSuperAdminUpdate(uid) || isValidAdminSelfUpdate(uid);
+      allow delete: if isSuperAdmin() && request.auth.uid != uid;
+    }
+
+    // 2. Konfiguracja i komunikaty operacyjne Stacja Alert
+    match /system/config {
+      allow get: if true;
+      allow list: if isActiveAdmin();
+      allow create, update: if isActiveAdmin() && isValidSystemConfig();
+      allow delete: if false;
+    }
+
+    // 3. Własna telemetria techniczna Stacja Alert
     match /system/telemetry/clients/{clientId} {
-      allow read, delete: if false;
+      allow read: if isActiveAdmin();
       allow create: if isValidTelemetryClient(clientId);
       allow update: if isValidTelemetryClient(clientId)
         && request.resource.data.clientId == resource.data.clientId;
+      allow delete: if isSuperAdmin();
     }
 
-    // 3. Zgłoszenia awarii aplikacji Stacja Alert (tylko create; dane kontaktowe chronione przed odczytem)
+    // 4. Zgłoszenia awarii aplikacji Stacja Alert
     match /zgloszenia_awarii/{reportId} {
-      allow create: if isValidTroubleReport();
-      allow read, update, delete: if false;
+      allow create: if isValidTroubleReportCreate();
+      allow read: if isActiveAdmin();
+      allow update: if isActiveAdmin() && isValidTroubleReportAdminUpdate();
+      allow delete: if isSuperAdmin();
     }
 
     // Domyślna blokada wszystkich pozostałych ścieżek

@@ -7,9 +7,10 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
 
 ## 2. Architektura baz danych (Firestore)
 0. **`stacja-alert` (`stacjaDb` — własny, dedykowany projekt Firebase Stacja Alert)**:
-   - `system/config` — własna konfiguracja Stacja Alert (`maintenanceMode`, `maintenanceMessage`, `disableTelemetry`, `announcements`), tylko odczyt `get`.
-   - `system/telemetry/clients/{clientId}` — własna telemetria techniczna Stacja Alert (`sa_*`, rolling 25-elementowa historia, zero PII), tylko zapis z walidacją w `firestore.rules`.
-   - `zgloszenia_awarii/{reportId}` — własne zgłoszenia awarii aplikacji Stacja Alert (tylko `create`, dane kontaktowe chronione przed odczytem).
+   - `admins/{uid}` — rejestr kont panelu administracyjnego (RBAC): `{ uid, email, displayName, role: 'pending' | 'admin' | 'superadmin', active: boolean, createdAt, lastLoginAt, approvedBy, approvedAt }`. Nowe konta domyślnie zakładane są jako **nieaktywne** (`active: false, role: 'pending'`), a bootstrap Super Adminem jest zweryfikowane konto `piotrrgw@gmail.com`.
+   - `system/config` — własna konfiguracja Stacja Alert (`maintenanceMode`, `maintenanceMessage`, `disableTelemetry`, `announcements`), publiczny `get`, zapis wyłącznie dla aktywnych administratorów (`isActiveAdmin()`).
+   - `system/telemetry/clients/{clientId}` — własna telemetria techniczna Stacja Alert (`sa_*`, rolling 25-elementowa historia, zero PII); zapis z walidacją w `firestore.rules`, odczyt wyłącznie dla aktywnych administratorów, usuwanie wyłącznie dla Super Admina.
+   - `zgloszenia_awarii/{reportId}` — własne zgłoszenia awarii aplikacji Stacja Alert (`create` z walidacją dla klientów; odczyt i aktualizacja statusu/notatki dla aktywnych administratorów; usuwanie dla Super Admina).
 1. **`asystent-kas-biletowych` (`db` — wyłącznie odczyt metadanych synchronizacji)**:
    - `system/db_status` — znaczniki świeżości baz stacji/pociągów i TTL (z wyłączeniem AKB `maintenanceMode`, `minAppVersion` i ogłoszeń kas).
    - `zgloszenia_aktualizacji` — zgłoszenia kanałów radiowych / GSM-R na stacji.
@@ -51,7 +52,16 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
 - `web/js/app_updater.js`: obsługa sprawdzania i uruchamiania aktualizacji OTA/APK z GitHub Releases.
 - `web/history.html` + `web/js/history.js`: archiwalne wykonanie i statystyki pociągów.
 
-## 5. Budowanie i CI/CD
+## 5. Backend i Firebase Hosting (`hosting/`, `https://stacja-alert.web.app`)
+Katalog `hosting/` jest całkowicie odizolowany od `web/` i **nigdy nie trafia** do paczki Android APK ani OTA (`scripts/prepare-web.mjs` kopiuje wyłącznie `web/`).
+- `hosting/index.html` — publiczna strona pobierania aplikacji: stały link do `StacjaAlert-latest.apk`, lokalnie generowany kod QR (SVG), live podgląd wersji/opisu z GitHub Releases API oraz link do panelu admina.
+- `hosting/admin.html` + `hosting/js/admin.js` + `hosting/css/admin.css` — panel administratora z uwierzytelnianiem **Firebase Auth** (Google Sign-In + Email/Hasło) i kolejką akceptacji kont (`admins/{uid}`):
+  - **Telemetria (`system/telemetry/clients`)**: KPI (24h/7d/Android/Web), rozkład wersji i sekcji, wyszukiwarka urządzeń, podgląd 25-elementowej historii zdarzeń, usuwanie (Super Admin).
+  - **Zgłoszenia awarii (`zgloszenia_awarii`)**: filtry statusów (`Nowe` / `W trakcie` / `Rozwiązane`), notatki administratora, zmiana statusu, usuwanie (Super Admin).
+  - **Konfiguracja i komunikaty (`system/config`)**: tryb serwisowy (`maintenanceMode`, `maintenanceMessage`), kill-switch telemetrii (`disableTelemetry`) oraz CRUD komunikatów operacyjnych wyświetlanych w aplikacji.
+  - **Konta administratorów (`admins/{uid}`, tylko Super Admin)**: akceptacja (`admin`), awans (`superadmin`), dezaktywacja (`pending`) i usuwanie wpisów kont.
+
+## 6. Budowanie i CI/CD
 - `scripts/prepare-web.mjs` — składa paczkę offline `dist-web/` (0 zależności od zewnętrznych CDN).
 - `scripts/build-apk.mjs` — buduje `dist-apk/StacjaAlert-vX.Y.Z-bN.apk`.
 - `scripts/build-release.mjs` — buduje APK + `stacja-alert-web.zip` + `update-manifest.json`.

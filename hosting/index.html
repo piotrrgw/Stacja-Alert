@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b1120">
+    <title>Stacja Alert — Pobierz aplikację Android</title>
+    <meta name="description" content="Stacja Alert — asystent obsługi pociągu dla drużyn PKP Intercity: alarmy zbliżania 5 km + lektor TTS, gong wjazdu 500 m, opóźnienia LIVE i hybrydowe zakończenie obsługi.">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <style>
+        :root {
+            --bg: #0b1120;
+            --card: rgba(30, 41, 59, 0.76);
+            --border: rgba(148, 163, 184, 0.22);
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --primary: #38bdf8;
+            --accent: #10b981;
+            --accent-dark: #059669;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: radial-gradient(circle at top right, #1e293b 0%, #0b1120 65%);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+        }
+        .wrap {
+            width: 100%;
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 32px 18px 48px;
+            flex: 1;
+        }
+        .hero {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 22px;
+            padding: 28px 24px;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+            display: grid;
+            grid-template-columns: 1.35fr 0.85fr;
+            gap: 24px;
+            align-items: center;
+        }
+        @media (max-width: 760px) {
+            .hero { grid-template-columns: 1fr; text-align: center; }
+            .brand-row { justify-content: center; }
+            .cta-row { justify-content: center; }
+        }
+        .brand-row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            margin-bottom: 12px;
+        }
+        .brand-row img { width: 56px; height: 56px; border-radius: 14px; }
+        h1 { margin: 0; font-size: 2rem; font-weight: 900; letter-spacing: -0.5px; }
+        .ver-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(56, 189, 248, 0.14);
+            color: var(--primary);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            font-size: 0.82rem;
+            font-weight: 700;
+            margin-top: 6px;
+        }
+        .lead {
+            color: var(--muted);
+            font-size: 1rem;
+            line-height: 1.6;
+            margin: 12px 0 20px;
+        }
+        .cta-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .btn-download {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 52px;
+            padding: 12px 22px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 800;
+            font-size: 1rem;
+            box-shadow: 0 8px 22px rgba(16, 185, 129, 0.35);
+            transition: transform 0.15s ease;
+        }
+        .btn-download:active { transform: scale(0.98); }
+        .btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-height: 52px;
+            padding: 12px 16px;
+            border-radius: 12px;
+            background: rgba(148, 163, 184, 0.12);
+            color: var(--text);
+            border: 1px solid var(--border);
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 0.92rem;
+        }
+        .qr-card {
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 18px;
+            text-align: center;
+        }
+        #qrBox {
+            width: 188px;
+            height: 188px;
+            margin: 0 auto 10px;
+            padding: 10px;
+            background: #ffffff;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #qrBox svg { width: 100%; height: 100%; display: block; }
+        .qr-caption { font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
+        .notes-box {
+            margin-top: 16px;
+            padding: 12px 14px;
+            border-radius: 12px;
+            background: rgba(15, 23, 42, 0.55);
+            border: 1px solid var(--border);
+            font-size: 0.86rem;
+            color: var(--muted);
+            line-height: 1.5;
+            text-align: left;
+            display: none;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+            gap: 14px;
+            margin-top: 22px;
+        }
+        .feat {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 18px;
+        }
+        .feat-head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 800;
+            font-size: 0.98rem;
+            margin-bottom: 6px;
+            color: var(--primary);
+        }
+        .feat p { margin: 0; font-size: 0.86rem; color: var(--muted); line-height: 1.5; }
+        .install-steps {
+            margin-top: 22px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 20px;
+        }
+        .install-steps h2 { margin: 0 0 10px; font-size: 1.08rem; color: var(--text); }
+        .install-steps ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 0.9rem; line-height: 1.65; }
+        footer {
+            text-align: center;
+            padding: 20px 16px 28px;
+            color: var(--muted);
+            font-size: 0.82rem;
+            border-top: 1px solid var(--border);
+        }
+        footer a { color: var(--primary); text-decoration: none; font-weight: 700; }
+    </style>
+</head>
+<body>
+    <main class="wrap">
+        <section class="hero">
+            <div>
+                <div class="brand-row">
+                    <img src="favicon.svg" alt="Stacja Alert">
+                    <div>
+                        <h1>Stacja Alert</h1>
+                        <span id="versionBadge" class="ver-pill">
+                            <span class="material-symbols-outlined" style="font-size: 1rem;">verified</span>
+                            <span id="versionText">Wersja Android (najnowsza)</span>
+                        </span>
+                    </div>
+                </div>
+                <p class="lead">
+                    Lekki asystent obsługi pociągu dla drużyn pociągowych: konfiguracja odcinka <strong>OD → DO</strong>, alarm zbliżania <strong>5 km (3× gong + lektor TTS)</strong>, osobny gong wjazdu <strong>≤ 500 m</strong>, opóźnienia LIVE, perony, kanały radiowe, GSM-R oraz hybrydowe zakończenie obsługi.
+                </p>
+                <div class="cta-row">
+                    <a id="btnDownloadApk" class="btn-download" href="https://github.com/piotrrgw/Stacja-Alert/releases/latest/download/StacjaAlert-latest.apk">
+                        <span class="material-symbols-outlined">download</span>
+                        <span>Pobierz APK (Android)</span>
+                    </a>
+                    <a class="btn-secondary" href="https://github.com/piotrrgw/Stacja-Alert/releases/latest" target="_blank" rel="noopener noreferrer">
+                        <span class="material-symbols-outlined">new_releases</span>
+                        <span>Wszystkie wydania</span>
+                    </a>
+                </div>
+                <div id="releaseNotesBox" class="notes-box"></div>
+            </div>
+            <div class="qr-card">
+                <div id="qrBox" aria-label="Kod QR do pobrania Stacja Alert APK"></div>
+                <div class="qr-caption">
+                    <strong>Zeskanuj telefonem Android</strong><br>
+                    Bezpośrednie pobranie najnowszej wersji <code>StacjaAlert-latest.apk</code>
+                </div>
+            </div>
+        </section>
+
+        <section class="grid">
+            <article class="feat">
+                <div class="feat-head"><span class="material-symbols-outlined">notifications_active</span> Alarmy 5 km + TTS i 500 m</div>
+                <p>3-krotny gong PKP i polski lektor offline na 5 km przed stacją oraz osobny, dwukrotny gong potwierdzający wjazd w obręb 500 m.</p>
+            </article>
+            <article class="feat">
+                <div class="feat-head"><span class="material-symbols-outlined">campaign</span> Kanał krytyczny i bateria</div>
+                <p>Alarmy działają przy zablokowanym ekranie, potrafią przebić wyciszenie i tryb „Nie przeszkadzać” (DND) oraz pracują ponad oszczędzaniem baterii.</p>
+            </article>
+            <article class="feat">
+                <div class="feat-head"><span class="material-symbols-outlined">route</span> Obsługa OD → DO i opóźnienia LIVE</div>
+                <p>Pełny pakiet służbowy: godziny planowe i rzeczywiste PLK, perony/tory, kanały R1–R7, GSM-R, rezerwacje [R] oraz granice Zakładów PKP IC.</p>
+            </article>
+            <article class="feat">
+                <div class="feat-head"><span class="material-symbols-outlined">system_update</span> Automatyczne aktualizacje OTA</div>
+                <p>Po pierwszej instalacji APK kolejne poprawki pobierają się w kilka sekund bezpośrednio wewnątrz aplikacji z weryfikacją SHA-256.</p>
+            </article>
+        </section>
+
+        <section class="install-steps">
+            <h2>Jak zainstalować na Androidzie?</h2>
+            <ol>
+                <li>Kliknij <strong>Pobierz APK (Android)</strong> lub zeskanuj kod QR telefonem.</li>
+                <li>Otwórz pobrany plik <code>StacjaAlert-latest.apk</code> i przy pierwszej instalacji zezwól przeglądarce na instalację aplikacji.</li>
+                <li>Po uruchomieniu kliknij baner <strong>Gotowość alertów</strong> (lub <em>Menu → Uprawnienia</em>) i włącz GPS w tle „Zawsze”, brak limitu baterii oraz dostęp DND.</li>
+            </ol>
+        </section>
+    </main>
+
+    <footer>
+        <strong>Stacja Alert</strong> (<code>pl.stacjaalert.app</code>) &bull;
+        <a href="https://github.com/piotrrgw/Stacja-Alert" target="_blank" rel="noopener noreferrer">GitHub</a> &bull;
+        <a href="admin.html">Panel administracyjny</a>
+    </footer>
+
+    <script>
+        (function() {
+            var APK_URL = 'https://github.com/piotrrgw/Stacja-Alert/releases/latest/download/StacjaAlert-latest.apk';
+            var MANIFEST_API = 'https://api.github.com/repos/piotrrgw/Stacja-Alert/releases/latest';
+
+            // Wygeneruj lokalny kod QR SVG (bez zewnętrznych serwerów śledzących)
+            try {
+                if (typeof window.qrcode === 'function') {
+                    var qr = window.qrcode(0, 'M');
+                    qr.addData(APK_URL);
+                    qr.make();
+                    var box = document.getElementById('qrBox');
+                    if (box) box.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+                }
+            } catch (e) {}
+
+            // Pobierz opis najnowszego wydania z GitHub API
+            fetch(MANIFEST_API, { headers: { 'Accept': 'application/vnd.github+json' } })
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(rel) {
+                    if (!rel) return;
+                    var verText = document.getElementById('versionText');
+                    if (verText && rel.tag_name) {
+                        var dt = rel.published_at ? new Date(rel.published_at).toLocaleDateString('pl-PL') : '';
+                        verText.textContent = 'Najnowsza wersja: ' + rel.tag_name + (dt ? (' (' + dt + ')') : '');
+                    }
+                    var notesBox = document.getElementById('releaseNotesBox');
+                    if (notesBox && rel.body) {
+                        notesBox.textContent = rel.body.slice(0, 500);
+                        notesBox.style.whiteSpace = 'pre-line';
+                        notesBox.style.display = 'block';
+                    }
+                })
+                .catch(function() {});
+        })();
+    </script>
+</body>
+</html>
