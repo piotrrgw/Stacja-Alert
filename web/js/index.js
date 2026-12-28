@@ -10,6 +10,7 @@ import { stacjaDb, auth, db, trainsDb, publicDb } from '../firebase-config.js';
 import { formatFirebaseError } from './firebase_errors.js';
 import './native_bridge.js';
 import './app_updater.js';
+import './beta_logger.js';
 import { 
     pobierzSzybkieOpoznienia, 
     pobierzAktywnyKursZCache,
@@ -3122,6 +3123,9 @@ window.checkDbVersion = async function(forceFresh = false) {
             if (saSnap.exists()) {
                 saCfg = saSnap.data() || {};
                 localStorage.setItem('SA_CFG_TELEMETRY_DISABLED', saCfg.disableTelemetry === true ? 'true' : 'false');
+                if (window.StacjaBetaLog && typeof window.StacjaBetaLog.applyConfig === 'function') {
+                    window.StacjaBetaLog.applyConfig(saCfg);
+                }
                 if (Array.isArray(saCfg.announcements)) {
                     localStorage.setItem('SA_ANNOUNCEMENTS_CACHE', JSON.stringify(saCfg.announcements));
                 }
@@ -12317,6 +12321,13 @@ window.locateTrainByGPS = async (silent = false) => {
                         }
                     },
                     onDutyCompleted: function(data) {
+                        if (window.StacjaBetaLog) {
+                            window.StacjaBetaLog.log('info', 'duty', 'duty_completed_ui', {
+                                reason: data && data.reason ? String(data.reason) : 'unknown',
+                                to: data && data.toStation ? String(data.toStation) : ''
+                            });
+                            window.StacjaBetaLog.flush('duty_completed', true);
+                        }
                         if (typeof window.handleDutyAutoCompleted === 'function') {
                             window.handleDutyAutoCompleted(data && data.reason, data && data.toStation);
                         }
@@ -12344,6 +12355,9 @@ window.locateTrainByGPS = async (silent = false) => {
                 ttsEnabled: (typeof window.AkbNative.isTtsEnabled === 'function') ? window.AkbNative.isTtsEnabled() : true,
                 criticalMode: (typeof window.AkbNative.isCriticalModeEnabled === 'function') ? window.AkbNative.isCriticalModeEnabled() : true
             });
+            if (window.StacjaBetaLog && typeof window.StacjaBetaLog.setActiveTrainNumber === 'function') {
+                window.StacjaBetaLog.setActiveTrainNumber(currentTrainNumStr);
+            }
             if (started && isDutyActiveForThisTrain && typeof window.renderActiveDutyBanner === 'function') {
                 window.renderActiveDutyBanner(activeDutyForGps);
             }

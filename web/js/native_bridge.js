@@ -320,6 +320,34 @@ export async function clearCompletedDutyFlag() {
     try { await plugin.clearCompletedDuty(); } catch (e) {}
 }
 
+export async function peekNativeLogs(maxItems) {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.peekNativeLogs !== 'function') {
+        return { entries: [], count: 0, totalBuffered: 0, androidSdk: 0, deviceModel: 'Web Browser' };
+    }
+    try {
+        return await plugin.peekNativeLogs({ maxItems: maxItems || 100 });
+    } catch (e) {
+        return { entries: [], count: 0, totalBuffered: 0, androidSdk: 0, deviceModel: 'Android' };
+    }
+}
+
+export async function ackNativeLogs(count) {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.ackNativeLogs !== 'function') return { remaining: 0 };
+    try {
+        return await plugin.ackNativeLogs({ count: Number(count || 0) });
+    } catch (e) {
+        return { remaining: 0 };
+    }
+}
+
+export async function clearNativeLogs() {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.clearNativeLogs !== 'function') return;
+    try { await plugin.clearNativeLogs(); } catch (e) {}
+}
+
 export async function requestNotificationPermission() {
     if (!IS_NATIVE) return false;
     const localNotif = getCapPlugin('LocalNotifications');
@@ -701,6 +729,9 @@ const nativeApi = {
     getNativeCurrentPosition: getNativeCurrentPosition,
     getTrackingState: getTrackingState,
     clearCompletedDutyFlag: clearCompletedDutyFlag,
+    peekNativeLogs: peekNativeLogs,
+    ackNativeLogs: ackNativeLogs,
+    clearNativeLogs: clearNativeLogs,
     requestNotificationPermission: requestNotificationPermission,
     showStationNotification: showStationNotification,
     setBackgroundTrackingCallbacks: setBackgroundTrackingCallbacks,

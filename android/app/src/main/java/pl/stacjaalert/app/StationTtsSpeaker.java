@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import org.json.JSONObject;
 
 /**
  * Natywny syntezator mowy (Android TextToSpeech) dla aplikacji Stacja Alert.
@@ -102,9 +103,11 @@ public final class StationTtsSpeaker {
                             if (langRes == TextToSpeech.LANG_MISSING_DATA) {
                                 polishSupported = false;
                                 statusCode = "missing_data";
+                                try { BetaLogStore.log(appContext, "warn", "tts", "tts_init_missing_pl", null); } catch (Exception ignored) {}
                             } else if (langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
                                 polishSupported = false;
                                 statusCode = "not_supported";
+                                try { BetaLogStore.log(appContext, "warn", "tts", "tts_init_no_pl", null); } catch (Exception ignored) {}
                             } else {
                                 polishSupported = true;
                                 statusCode = "ready";
@@ -129,6 +132,7 @@ public final class StationTtsSpeaker {
                             polishSupported = false;
                             statusCode = "error";
                             queuedSpeechText = null;
+                            try { BetaLogStore.log(appContext, "error", "tts", "tts_init_error", new JSONObject().put("status", status)); } catch (Exception ignored) {}
                         }
                     }
                     if (callback != null) {
@@ -198,7 +202,12 @@ public final class StationTtsSpeaker {
 
     private static void speakNowInternal(String phrase, boolean criticalMode) {
         if (appContext == null || tts == null || !polishSupported) return;
-        if (!canSpeakNow(appContext, criticalMode)) return;
+        if (!canSpeakNow(appContext, criticalMode)) {
+            try {
+                BetaLogStore.log(appContext, "info", "tts", "tts_skipped_audio_state", new JSONObject().put("critical", criticalMode));
+            } catch (Exception ignored) {}
+            return;
+        }
 
         applyTtsAudioAttributes(tts, criticalMode);
         requestAudioFocusSafely(appContext, criticalMode);
@@ -218,13 +227,19 @@ public final class StationTtsSpeaker {
                 legacyParams.put(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId);
                 tts.speak(phrase, TextToSpeech.QUEUE_FLUSH, legacyParams);
             }
+            try {
+                BetaLogStore.log(appContext, "info", "tts", "tts_spoken", new JSONObject().put("critical", criticalMode).put("len", phrase.length()));
+            } catch (Exception ignored) {}
 
             if (pendingFocusReleaseTask != null) {
                 MAIN_HANDLER.removeCallbacks(pendingFocusReleaseTask);
             }
             pendingFocusReleaseTask = StationTtsSpeaker::releaseAudioFocusSafely;
             MAIN_HANDLER.postDelayed(pendingFocusReleaseTask, 10000L);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            try {
+                BetaLogStore.log(appContext, "error", "tts", "tts_speak_error", new JSONObject().put("msg", String.valueOf(e.getMessage())));
+            } catch (Exception ignored) {}
             releaseAudioFocusSafely();
         }
     }

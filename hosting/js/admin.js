@@ -15,6 +15,9 @@ import {
     doc,
     getDoc,
     getDocs,
+    query,
+    orderBy,
+    limit,
     addDoc,
     setDoc,
     updateDoc,
@@ -32,11 +35,12 @@ const STACJA_CONFIG = {
 };
 
 const BOOTSTRAP_SUPERADMIN_EMAIL = "piotrrgw@gmail.com";
-const ALL_MODULES = ["telemetry", "reports", "config"];
+const ALL_MODULES = ["telemetry", "reports", "config", "logs"];
 const MODULE_LABELS = {
     telemetry: "Telemetria",
     reports: "Zgłoszenia awarii",
-    config: "Konfiguracja i komunikaty"
+    config: "Konfiguracja i komunikaty",
+    logs: "Logi beta"
 };
 
 const app = initializeApp(STACJA_CONFIG);
@@ -53,11 +57,14 @@ const state = {
     activeTab: "telemetry",
     telemetryClients: [],
     reports: [],
+    betaLogs: [],
     reportFilter: "all",
     systemConfig: {
         maintenanceMode: false,
         maintenanceMessage: "",
         disableTelemetry: false,
+        betaLogsEnabled: true,
+        betaLogsMinLevel: "info",
         announcements: []
     },
     admins: []
@@ -180,6 +187,7 @@ function switchTab(tabName) {
     });
     document.getElementById("tabTelemetry").classList.toggle("hidden", tabName !== "telemetry");
     document.getElementById("tabReports").classList.toggle("hidden", tabName !== "reports");
+    document.getElementById("tabLogs").classList.toggle("hidden", tabName !== "logs");
     document.getElementById("tabConfig").classList.toggle("hidden", tabName !== "config");
     document.getElementById("tabAdmins").classList.toggle("hidden", tabName !== "admins");
 }
@@ -224,7 +232,7 @@ async function ensureAdminProfile(user) {
         });
     } catch (e) {}
 
-    if (bootstrap && (!existing.active || existing.role !== "superadmin" || !Array.isArray(existing.modules) || existing.modules.length < 3)) {
+    if (bootstrap && (!existing.active || existing.role !== "superadmin" || !Array.isArray(existing.modules) || existing.modules.length < ALL_MODULES.length)) {
         try {
             await updateDoc(ref, {
                 active: true,
@@ -252,6 +260,7 @@ async function loadAllAdminData() {
         const tasks = [];
         if (hasModule("telemetry")) tasks.push(loadTelemetry());
         if (hasModule("reports")) tasks.push(loadReports());
+        if (hasModule("logs")) tasks.push(loadBetaLogs());
         if (hasModule("config")) tasks.push(loadSystemConfig());
         if (state.isSuperAdmin) tasks.push(loadAdmins());
         await Promise.all(tasks);
@@ -474,6 +483,208 @@ async function deleteReport(reportId) {
 }
 
 // =============================================================================
+// LOGI DIAGNOSTYCZNE BETA (beta_logs)
+// =============================================================================
+async function loadBetaLogs() {
+    const qRef = query(collection(db, "beta_logs"), orderBy("createdAt", "desc"), limit(150));
+    const snap = await getDocs(qRef);
+    const rows = [];
+    snap.forEach(function(d) {
+        const data = d.data() || {};
+        data._id = d.id;
+        data._ts = tsToMs(data.createdAt) || Number(data.endedAt || 0);
+        try {
+            data._entries = JSON.parse(data.entriesJson || "[]");
+            if (!Array.isArray(data._entries)) data._entries = [];
+        } catch (e) {
+            data._entries = [];
+        }
+        rows.push(data);
+    });
+    state.betaLogs = rows;
+    renderBetaLogs();
+}
+
+function renderBetaLogs() {
+    const all = state.betaLogs;
+    let totalEvents = 0;
+    let totalErrors = 0;
+    const devSet = new Set();
+    all.forEach(function(b) {
+        totalEvents += Number(b.eventCount || 0);
+        totalErrors += Number(b.errorCount || 0);
+        if (b.clientId) devSet.add(b.clientId);
+    });
+
+    const badge = document.getElementById("countBetaLogs");
+    if (badge) {
+        badge.textContent = String(totalErrors > 0 ? totalErrors : all.length);
+        badge.classList.toggle("is-alert", totalErrors > 0);
+    }
+    const elBatches = document.getElementById("kpiLogsBatches");
+    if (elBatches) elBatches.textContent = String(all.length);
+    const elEvents = document.getElementById("kpiLogsEvents");
+    if (elEvents) elEvents.textContent = String(totalEvents);
+    const elErrs = document.getElementById("kpiLogsErrors");
+    if (elErrs) elErrs.textContent = String(totalErrors);
+    const elDevs = document.getElementById("kpiLogsDevices");
+    if (elDevs) elDevs.textContent = String(devSet.size);
+
+    const searchQ = String((document.getElementById("betaLogsSearch") && document.getElementById("betaLogsSearch").value) || "").trim().toLowerCase();
+    const lvlFilter = String((document.getElementById("betaLogsLevelFilter") && document.getElementById("betaLogsLevelFilter").value) || "all");
+    const catFilter = String((document.getElementById("betaLogsCatFilter") && document.getElementById("betaLogsCatFilter").value) || "all");
+
+    const filtered = all.filter(function(b) {
+        if (lvlFilter === "error" && Number(b.errorCount || 0) <= 0) return false;
+        if (lvlFilter === "warn" && b.maxLevel === "info") return false;
+        if (catFilter !== "all") {
+            const cats = Array.isArray(b.categories) ? b.categories : [];
+            if (cats.indexOf(catFilter) === -1) return false;
+        }
+        if (searchQ) {
+            const hay = [
+                b.clientId, b.deviceModel, b.trainNumber, b.appVersion,
+                b.flushReason, (b.categories || []).join(" "), b.entriesJson
+            ].join(" ").toLowerCase();
+            if (hay.indexOf(searchQ) === -1) return false;
+        }
+        return true;
+    });
+
+    const container = document.getElementById("betaLogsListContainer");
+    if (!container) return;
+    if (filtered.length === 0) {
+        container.innerHTML = "\x3Cp style='color:var(--muted); text-align:center; padding:18px;'\x3EBrak paczek logów pasujących do filtra.\x3C/p\x3E";
+        return;
+    }
+
+    let html = "";
+    filtered.forEach(function(b) {
+        const lvl = b.maxLevel || "info";
+        const pillCls = (lvl === "error" || lvl === "fatal") ? "st-nowe" : (lvl === "warn" ? "st-trakcie" : "st-rozwiazane");
+        const catsHtml = (Array.isArray(b.categories) ? b.categories : []).map(function(c) {
+            return "\x3Cspan class='stat-chip' style='font-size:0.74rem; padding:3px 8px;'\x3E" + esc(c) + "\x3C/span\x3E";
+        }).join(" ");
+        const trainBadge = b.trainNumber
+            ? " • \x3Cstrong style='color:var(--primary);'\x3EPoc. " + esc(b.trainNumber) + "\x3C/strong\x3E"
+            : "";
+        const delBtn = state.isSuperAdmin
+            ? "\x3Cbutton type='button' class='btn btn-danger btn-sm js-del-log-batch' data-id='" + esc(b._id) + "'\x3EUsuń\x3C/button\x3E"
+            : "";
+        html +=
+            "\x3Cdiv class='item-card'\x3E" +
+                "\x3Cdiv class='item-head'\x3E" +
+                    "\x3Cdiv\x3E" +
+                        "\x3Cstrong\x3E" + esc(b.deviceModel || "Urządzenie") + "\x3C/strong\x3E" + trainBadge +
+                        "\x3Cdiv style='font-size:0.78rem; color:var(--muted);'\x3E\x3Ccode\x3E" + esc(String(b.clientId || "").slice(0, 22)) + "\x3C/code\x3E • " + esc(b.appVersion || "?") + " (b" + esc(b.appBuild || "?") + " / SDK " + esc(b.androidSdk || 0) + ")\x3C/div\x3E" +
+                    "\x3C/div\x3E" +
+                    "\x3Cspan class='status-pill " + pillCls + "'\x3E" + esc(lvl.toUpperCase()) + " • " + esc(b.eventCount || 0) + " zd." + (b.errorCount > 0 ? (" (" + b.errorCount + " err)") : "") + "\x3C/span\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv class='item-meta'\x3E" +
+                    "\x3Cspan\x3EOdebrano: " + esc(formatDateTime(b._ts)) + "\x3C/span\x3E" +
+                    "\x3Cspan\x3EWyzwalacz: " + esc(b.flushReason || "periodic") + "\x3C/span\x3E" +
+                "\x3C/div\x3E" +
+                "\x3Cdiv style='display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;'\x3E" + catsHtml + "\x3C/div\x3E" +
+                "\x3Cdiv class='item-actions'\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-primary btn-sm js-open-log-batch' data-id='" + esc(b._id) + "'\x3EPokaż oś czasu (" + esc(b.eventCount || 0) + ")\x3C/button\x3E" +
+                    "\x3Cbutton type='button' class='btn btn-ghost btn-sm js-dl-log-batch' data-id='" + esc(b._id) + "'\x3EPobierz JSON\x3C/button\x3E" +
+                    delBtn +
+                "\x3C/div\x3E" +
+            "\x3C/div\x3E";
+    });
+    container.innerHTML = html;
+}
+
+function openBetaLogBatchModal(batchId) {
+    const b = state.betaLogs.find(function(x) { return x._id === batchId; });
+    if (!b) return;
+    document.getElementById("historyModalTitle").textContent = "Logi: " + (b.deviceModel || b.clientId) + (b.trainNumber ? (" • Poc. " + b.trainNumber) : "");
+    let body = "\x3Cdiv style='font-size:0.78rem; color:var(--muted); margin-bottom:12px;'\x3E" +
+        "ID: \x3Ccode\x3E" + esc(b.clientId || "") + "\x3C/code\x3E • Wersja: " + esc(b.appVersion || "?") + " (b" + esc(b.appBuild || "?") + ", nat:" + esc(b.nativeVersionCode || "?") + ") • SDK: " + esc(b.androidSdk || 0) +
+    "\x3C/div\x3E";
+
+    const entries = Array.isArray(b._entries) ? b._entries : [];
+    if (entries.length === 0) {
+        body += "\x3Cp style='color:var(--muted);'\x3EBrak zdarzeń w paczce.\x3C/p\x3E";
+    } else {
+        entries.forEach(function(ev) {
+            const lvl = String(ev.l || "info").toLowerCase();
+            const borderCol = (lvl === "error" || lvl === "fatal") ? "#ef4444" : (lvl === "warn" ? "#f59e0b" : "#334155");
+            const dataStr = ev.d ? JSON.stringify(ev.d) : "";
+            body +=
+                "\x3Cdiv class='item-card' style='padding:10px; border-left:3px solid " + borderCol + ";'\x3E" +
+                    "\x3Cdiv style='display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.82rem;'\x3E" +
+                        "\x3Cstrong\x3E[" + esc(lvl.toUpperCase()) + " / " + esc(ev.c || "?") + " / " + esc(ev.s || "?") + "] " + esc(ev.e || "event") + "\x3C/strong\x3E" +
+                        "\x3Cspan style='color:var(--primary); font-variant-numeric:tabular-nums;'\x3E" + esc(formatDateTime(Number(ev.t || 0))) + "\x3C/span\x3E" +
+                    "\x3C/div\x3E" +
+                    (dataStr ? ("\x3Ccode style='display:block; margin-top:6px; font-size:0.75rem; color:var(--muted); word-break:break-all; background:rgba(0,0,0,0.22); padding:6px 8px; border-radius:6px;'\x3E" + esc(dataStr) + "\x3C/code\x3E") : "") +
+                "\x3C/div\x3E";
+        });
+    }
+    document.getElementById("historyModalBody").innerHTML = body;
+    document.getElementById("historyModal").classList.remove("hidden");
+}
+
+function downloadBetaLogBatchJson(batchId) {
+    const b = state.betaLogs.find(function(x) { return x._id === batchId; });
+    if (!b) return;
+    const exportObj = {
+        batchId: b._id,
+        clientId: b.clientId,
+        sessionId: b.sessionId,
+        deviceModel: b.deviceModel,
+        androidSdk: b.androidSdk,
+        appVersion: b.appVersion,
+        appBuild: b.appBuild,
+        nativeVersionCode: b.nativeVersionCode,
+        trainNumber: b.trainNumber,
+        flushReason: b.flushReason,
+        startedAt: formatDateTime(b.startedAt),
+        endedAt: formatDateTime(b.endedAt),
+        entries: b._entries || []
+    };
+    const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "stacja-alert-logs-" + (b.trainNumber || b.clientId || b._id).replace(/[^a-zA-Z0-9_-]/g, "_") + ".json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+
+async function deleteBetaLogBatch(batchId) {
+    if (!state.isSuperAdmin) return;
+    if (!window.confirm("Usunąć tę paczkę logów z Firestore?")) return;
+    await deleteDoc(doc(db, "beta_logs", batchId));
+    await writeAuditLog("beta_logs_delete", batchId, "Usunięto paczkę logów beta.");
+    showToast("Usunięto paczkę logów.");
+    await loadBetaLogs();
+}
+
+async function purgeExpiredBetaLogs() {
+    if (!state.isSuperAdmin) return;
+    const now = Date.now();
+    const expired = state.betaLogs.filter(function(b) {
+        const expMs = tsToMs(b.expiresAt);
+        if (expMs > 0) return expMs <= now;
+        return b._ts > 0 && (now - b._ts) > 14 * 24 * 3600 * 1000;
+    });
+    if (expired.length === 0) {
+        showToast("Brak przeterminowanych paczek (> 14 dni).");
+        return;
+    }
+    if (!window.confirm("Usunąć " + expired.length + " przeterminowanych paczek logów (> 14 dni)?")) return;
+    for (let i = 0; i < expired.length; i++) {
+        await deleteDoc(doc(db, "beta_logs", expired[i]._id));
+    }
+    await writeAuditLog("beta_logs_purge", "beta_logs", "Usunięto " + expired.length + " paczek > 14 dni.");
+    showToast("Usunięto " + expired.length + " starych paczek logów.");
+    await loadBetaLogs();
+}
+
+// =============================================================================
 // KONFIGURACJA I KOMUNIKATY (system/config)
 // =============================================================================
 async function loadSystemConfig() {
@@ -484,6 +695,8 @@ async function loadSystemConfig() {
             maintenanceMode: Boolean(d.maintenanceMode),
             maintenanceMessage: String(d.maintenanceMessage || ""),
             disableTelemetry: Boolean(d.disableTelemetry),
+            betaLogsEnabled: d.betaLogsEnabled !== false,
+            betaLogsMinLevel: (d.betaLogsMinLevel === "warn" || d.betaLogsMinLevel === "error") ? d.betaLogsMinLevel : "info",
             announcements: Array.isArray(d.announcements) ? d.announcements : []
         };
     } else {
@@ -491,6 +704,8 @@ async function loadSystemConfig() {
             maintenanceMode: false,
             maintenanceMessage: "",
             disableTelemetry: false,
+            betaLogsEnabled: true,
+            betaLogsMinLevel: "info",
             announcements: []
         };
     }
@@ -501,6 +716,10 @@ function renderSystemConfig() {
     document.getElementById("cfgMaintenanceMode").checked = state.systemConfig.maintenanceMode;
     document.getElementById("cfgMaintenanceMsg").value = state.systemConfig.maintenanceMessage;
     document.getElementById("cfgDisableTelemetry").checked = state.systemConfig.disableTelemetry;
+    const elBetaEn = document.getElementById("cfgBetaLogsEnabled");
+    if (elBetaEn) elBetaEn.checked = state.systemConfig.betaLogsEnabled !== false;
+    const elBetaLvl = document.getElementById("cfgBetaLogsMinLevel");
+    if (elBetaLvl) elBetaLvl.value = state.systemConfig.betaLogsMinLevel || "info";
 
     const container = document.getElementById("announcementsListContainer");
     const list = state.systemConfig.announcements;
@@ -548,10 +767,16 @@ function sanitizeAnnouncementsForRules(list) {
 
 async function saveSystemConfigToFirestore() {
     const cleanAnn = sanitizeAnnouncementsForRules(state.systemConfig.announcements);
+    const elBetaEn = document.getElementById("cfgBetaLogsEnabled");
+    const elBetaLvl = document.getElementById("cfgBetaLogsMinLevel");
+    const betaLvlRaw = elBetaLvl ? String(elBetaLvl.value || "info") : "info";
+    const betaLvl = (betaLvlRaw === "warn" || betaLvlRaw === "error") ? betaLvlRaw : "info";
     const payload = {
         maintenanceMode: Boolean(document.getElementById("cfgMaintenanceMode").checked),
         maintenanceMessage: String(document.getElementById("cfgMaintenanceMsg").value || "").trim().slice(0, 500),
         disableTelemetry: Boolean(document.getElementById("cfgDisableTelemetry").checked),
+        betaLogsEnabled: elBetaEn ? Boolean(elBetaEn.checked) : true,
+        betaLogsMinLevel: betaLvl,
         announcements: cleanAnn,
         updatedAt: serverTimestamp(),
         updatedBy: String((state.user && state.user.email) || "").slice(0, 160)
@@ -560,11 +785,13 @@ async function saveSystemConfigToFirestore() {
     state.systemConfig.maintenanceMode = payload.maintenanceMode;
     state.systemConfig.maintenanceMessage = payload.maintenanceMessage;
     state.systemConfig.disableTelemetry = payload.disableTelemetry;
+    state.systemConfig.betaLogsEnabled = payload.betaLogsEnabled;
+    state.systemConfig.betaLogsMinLevel = payload.betaLogsMinLevel;
     state.systemConfig.announcements = cleanAnn;
     await writeAuditLog(
         "config_update",
         "system/config",
-        "maintenance=" + payload.maintenanceMode + ", disableTelemetry=" + payload.disableTelemetry + ", announcements=" + cleanAnn.length
+        "maintenance=" + payload.maintenanceMode + ", disableTelemetry=" + payload.disableTelemetry + ", betaLogs=" + payload.betaLogsEnabled + "(" + payload.betaLogsMinLevel + "), ann=" + cleanAnn.length
     );
     showToast("Zapisano konfigurację Stacja Alert w Firestore.");
     renderSystemConfig();
@@ -835,6 +1062,37 @@ function bindUiEvents() {
         }
     });
 
+    document.getElementById("betaLogsSearch").addEventListener("input", renderBetaLogs);
+    document.getElementById("betaLogsLevelFilter").addEventListener("change", renderBetaLogs);
+    document.getElementById("betaLogsCatFilter").addEventListener("change", renderBetaLogs);
+    const btnPurge = document.getElementById("btnPurgeOldBetaLogs");
+    if (btnPurge) {
+        btnPurge.addEventListener("click", function() {
+            purgeExpiredBetaLogs().catch(function(e) {
+                showToast("Błąd czyszczenia logów: " + e.message, true);
+            });
+        });
+    }
+
+    document.getElementById("betaLogsListContainer").addEventListener("click", function(ev) {
+        const openBtn = ev.target.closest(".js-open-log-batch");
+        if (openBtn) {
+            openBetaLogBatchModal(openBtn.dataset.id);
+            return;
+        }
+        const dlBtn = ev.target.closest(".js-dl-log-batch");
+        if (dlBtn) {
+            downloadBetaLogBatchJson(dlBtn.dataset.id);
+            return;
+        }
+        const delBtn = ev.target.closest(".js-del-log-batch");
+        if (delBtn) {
+            deleteBetaLogBatch(delBtn.dataset.id).catch(function(e) {
+                showToast("Błąd usuwania paczki: " + e.message, true);
+            });
+        }
+    });
+
     document.getElementById("btnSaveSystemConfig").addEventListener("click", function() {
         saveSystemConfigToFirestore().catch(function(e) {
             showToast("Błąd zapisu konfiguracji: " + e.message, true);
@@ -918,6 +1176,7 @@ async function handleSignedInUser(user) {
         const tabVisibility = {
             telemetry: hasModule("telemetry"),
             reports: hasModule("reports"),
+            logs: hasModule("logs"),
             config: hasModule("config"),
             admins: isSuper
         };
@@ -925,8 +1184,10 @@ async function handleSignedInUser(user) {
             const t = btn.dataset.tab;
             btn.classList.toggle("hidden", !tabVisibility[t]);
         });
-        const firstAllowed = ["telemetry", "reports", "config", "admins"].find(function(t) { return tabVisibility[t]; }) || "telemetry";
+        const firstAllowed = ["telemetry", "reports", "logs", "config", "admins"].find(function(t) { return tabVisibility[t]; }) || "telemetry";
         switchTab(firstAllowed);
+        const purgeBtn = document.getElementById("btnPurgeOldBetaLogs");
+        if (purgeBtn) purgeBtn.classList.toggle("hidden", !isSuper);
 
         setScreen("admin");
         await loadAllAdminData();

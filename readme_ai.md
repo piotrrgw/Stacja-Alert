@@ -7,10 +7,11 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
 
 ## 2. Architektura baz danych (Firestore)
 0. **`stacja-alert` (`stacjaDb` — własny, dedykowany projekt Firebase Stacja Alert)**:
-   - `admins/{uid}` — rejestr kont panelu administracyjnego (RBAC modułowe w stylu AKB): `{ uid, email, displayName, provider, role: 'pending' | 'admin' | 'superadmin', active: boolean, modules: ['telemetry', 'reports', 'config'], createdAt, lastLoginAt, updatedAt, updatedBy }`. Nowe konta domyślnie zakładane są jako **nieaktywne z pustą listą modułów** (`active: false, role: 'pending', modules: []`) z twardym powiązaniem `email == request.auth.token.email`; bootstrap Super Adminem jest zweryfikowane konto `piotrrgw@gmail.com`.
-   - `system/config` — własna konfiguracja Stacja Alert (`maintenanceMode`, `maintenanceMessage`, `disableTelemetry`, `announcements` max 20 z pełną walidacją każdego elementu), publiczny `get`, zapis wyłącznie dla `hasModule('config')`.
+   - `admins/{uid}` — rejestr kont panelu administracyjnego (RBAC modułowe w stylu AKB): `{ uid, email, displayName, provider, role: 'pending' | 'admin' | 'superadmin', active: boolean, modules: ['telemetry', 'reports', 'config', 'logs'], createdAt, lastLoginAt, updatedAt, updatedBy }`. Nowe konta domyślnie zakładane są jako **nieaktywne z pustą listą modułów** (`active: false, role: 'pending', modules: []`) z twardym powiązaniem `email == request.auth.token.email`; bootstrap Super Adminem jest zweryfikowane konto `piotrrgw@gmail.com`.
+   - `system/config` — własna konfiguracja Stacja Alert (`maintenanceMode`, `maintenanceMessage`, `disableTelemetry`, `betaLogsEnabled`, `betaLogsMinLevel`, `announcements` max 20 z pełną walidacją każdego elementu), publiczny `get`, zapis wyłącznie dla `hasModule('config')`.
    - `system/telemetry/clients/{clientId}` — własna telemetria techniczna Stacja Alert (`sa_*`, rolling 25-elementowa historia, zero PII); zapis z serwerowym kill-switchem (`system/config.disableTelemetry`), serwerowym anty-floodem (`>= 1s`) i walidacją historii; odczyt dla `hasModule('telemetry')`, usuwanie dla `isSuperAdmin()`.
    - `zgloszenia_awarii/{reportId}` — własne zgłoszenia awarii aplikacji Stacja Alert (`create` z walidacją dla klientów; odczyt i aktualizacja wyłącznie `['status', 'adminNote', 'updatedAt', 'updatedBy']` przez `diff()` dla `hasModule('reports')`; usuwanie dla `isSuperAdmin()`).
+   - `beta_logs/{batchId}` — paczki logów diagnostycznych BETA (hybryda: płaskie metadane + `entriesJson <= 65 KB`, zaokrąglone koordynaty 4 miejsca po przecinku przy alarmach/anomaliach GPS, serwerowy kill-switch `betaLogsEnabled`, retencja TTL 14 dni na polu `expiresAt`, `read` dla `hasModule('logs')`, `update: false`, `delete` dla `isSuperAdmin()`).
    - `audit_logs/{logId}` — niemodyfikowalny dziennik audytu operacji panelu (`create` dla `isActiveStaff()`, `read` dla `isSuperAdmin()`, `update/delete: false`).
 1. **`asystent-kas-biletowych` (`db` — wyłącznie odczyt metadanych synchronizacji)**:
    - `system/db_status` — znaczniki świeżości baz stacji/pociągów i TTL (z wyłączeniem AKB `maintenanceMode`, `minAppVersion` i ogłoszeń kas).
@@ -38,13 +39,15 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
     4. *Ręczne 1-klik:* przycisk akcji **„Zakończ obsługę teraz”** na powiadomieniu wjazdu w stacji DO.
   - Lekki odczyt Firestore REST (`train-delay-ic/delays_live/{date}_{bucket}`) wykonywany wyłącznie gdy dystans do stacji DO ≤ 15 km lub ≤ 10 min przed planowym przyjazdem (maks. raz na 90 s).
 - **`StationTtsSpeaker.java`**: polski syntezator mowy offline z rozwijaniem skrótów kolejowych (`WARSZAWA CENTR.` → `Warszawa Centralna`, `GŁ.`, `ZACH.`, `WSCH.`, `OS.`, `PŁD.`, `PŁN.`) oraz trybem krytycznym (`USAGE_ALARM` / `STREAM_ALARM`, pomija aktywne połączenia telefoniczne).
-- **`StationTrackingPlugin.java`**: mostek Capacitor udostępniający status uprawnień (`getPermissionsStatus`), żądania `ACCESS_BACKGROUND_LOCATION`, `ACCESS_NOTIFICATION_POLICY` (DND), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, natywny `LocationManager` (`getCurrentPosition`), testy gongów/TTS oraz sterowanie usługą.
+- **`BetaLogStore.java`**: trwały, wątkowo bezpieczny bufor kołowy NDJSON (`filesDir/beta_logs.jsonl`, max 500 linii / 256 KB) zbierający w trybie offline zdarzenia `gps` (stale, low accuracy, jump, heartbeat z `lat4`/`lon4`), `alert`, `tts`, `plk` (w tym weto GPS) oraz `duty`, udostępniany warstwie web przez `peekNativeLogs`/`ackNativeLogs`.
+- **`StationTrackingPlugin.java`**: mostek Capacitor udostępniający status uprawnień (`getPermissionsStatus`), żądania `ACCESS_BACKGROUND_LOCATION`, `ACCESS_NOTIFICATION_POLICY` (DND), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, natywny `LocationManager` (`getCurrentPosition`), testy gongów/TTS, odczyt bufora `BetaLogStore` oraz sterowanie usługą.
 - **`AppUpdaterPlugin.java`**: hybrydowy aktualizator z publicznego GitHub Releases (`update-manifest.json`):
   - **OTA:** pobiera `stacja-alert-web.zip`, sprawdza SHA-256, rozpakowuje z ochroną Zip Slip, uruchamia przez `bridge.setServerBasePath(...)` i automatycznie wycofuje (rollback) po 2 nieudanych startach jeśli `confirmOtaBoot()` nie zostanie wywołane.
   - **APK:** pobiera `StacjaAlert-vX.Y.Z-bN.apk`, sprawdza `canRequestPackageInstalls()` i otwiera instalator przez `FileProvider`.
 
 ## 4. Warstwa webowa (`web/`)
-- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.4"`, `APP_BUILD="5"`, `NATIVE_VERSION_CODE=2`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
+- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.5"`, `APP_BUILD="6"`, `NATIVE_VERSION_CODE=3`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
+- `web/js/beta_logger.js`: moduł diagnostyczny BETA (`window.StacjaBetaLog`) łączący zdarzenia JS + natywny `BetaLogStore` i wysyłający paczki JSON do `stacja-alert/beta_logs` (co 10 min, przy błędach, po zakończeniu obsługi i powrocie online).
 - `web/index.html` + `web/js/index.js` + `web/css/index.css`:
   - Ekran startowy **Konfiguracja obsługi (`#dutySetupPanel`)** gdy brak aktywnej obsługi w `SA_ACTIVE_DUTY_V1`.
   - Bezpośredni widok trasy + `#activeDutyBanner` (odcinek `OD → DO`, przełącznik pełnej trasy, przycisk zakończenia) gdy obsługa jest aktywna.

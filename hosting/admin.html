@@ -131,6 +131,11 @@
                     <span>Zgłoszenia awarii</span>
                     <span id="countReports" class="tab-count">0</span>
                 </button>
+                <button type="button" class="nav-tab" data-tab="logs">
+                    <span class="material-symbols-outlined">terminal</span>
+                    <span>Logi beta</span>
+                    <span id="countBetaLogs" class="tab-count">0</span>
+                </button>
                 <button type="button" class="nav-tab" data-tab="config">
                     <span class="material-symbols-outlined">campaign</span>
                     <span>Konfiguracja i komunikaty</span>
@@ -215,6 +220,60 @@
                 </div>
             </section>
 
+            <!-- TAB 2B: LOGI BETA (DIAGNOSTYKA URZĄDZEŃ) -->
+            <section id="tabLogs" class="hidden">
+                <div class="kpi-grid">
+                    <div class="kpi-card">
+                        <div class="kpi-label">Paczki logów</div>
+                        <div id="kpiLogsBatches" class="kpi-value">0</div>
+                        <div class="kpi-sub">Ostatnie 150 paczek (TTL 14 dni)</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Zdarzenia łącznie</div>
+                        <div id="kpiLogsEvents" class="kpi-value">0</div>
+                        <div class="kpi-sub">Natywne (Java) + Web (JS)</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Błędy (ERR/FATAL)</div>
+                        <div id="kpiLogsErrors" class="kpi-value" style="color:var(--danger);">0</div>
+                        <div class="kpi-sub">Zdarzenia krytyczne</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-label">Urządzenia w beta</div>
+                        <div id="kpiLogsDevices" class="kpi-value">0</div>
+                        <div class="kpi-sub">Unikalne clientId</div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+                        <h2 style="margin:0;"><span class="material-symbols-outlined">terminal</span> Paczki logów diagnostycznych (JSON)</h2>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                            <input type="text" id="betaLogsSearch" placeholder="Szukaj (clientId, pociąg, model, zdarzenie)..." style="min-width:220px; min-height:40px; padding:8px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg-input); color:var(--text);">
+                            <select id="betaLogsLevelFilter" style="min-height:40px; padding:8px 10px; border-radius:10px; border:1px solid var(--border); background:var(--bg-input); color:var(--text);">
+                                <option value="all">Wszystkie poziomy</option>
+                                <option value="error">Tylko z błędami</option>
+                                <option value="warn">Ostrzeżenia i błędy</option>
+                            </select>
+                            <select id="betaLogsCatFilter" style="min-height:40px; padding:8px 10px; border-radius:10px; border:1px solid var(--border); background:var(--bg-input); color:var(--text);">
+                                <option value="all">Wszystkie kategorie</option>
+                                <option value="gps">GPS</option>
+                                <option value="duty">Obsługa (duty)</option>
+                                <option value="plk">PLK</option>
+                                <option value="alert">Alerty / Gongi</option>
+                                <option value="tts">Lektor TTS</option>
+                                <option value="app">Aplikacja (JS)</option>
+                                <option value="net">Sieć</option>
+                            </select>
+                            <button type="button" id="btnPurgeOldBetaLogs" class="btn btn-danger btn-sm hidden">
+                                <span class="material-symbols-outlined">delete_sweep</span> Wyczyść &gt;14 dni
+                            </button>
+                        </div>
+                    </div>
+                    <div id="betaLogsListContainer"></div>
+                </div>
+            </section>
+
             <!-- TAB 3: KONFIGURACJA I KOMUNIKATY -->
             <section id="tabConfig" class="hidden">
                 <div class="panel">
@@ -237,6 +296,21 @@
                         </div>
                         <input type="checkbox" id="cfgDisableTelemetry">
                     </label>
+                    <label class="switch-row">
+                        <div>
+                            <div style="font-weight:800;">Logi diagnostyczne BETA (paczki JSON)</div>
+                            <div style="font-size:0.8rem; color:var(--muted);">Wyłączenie działa natychmiast jako serwerowy kill-switch w regułach Firestore.</div>
+                        </div>
+                        <input type="checkbox" id="cfgBetaLogsEnabled" checked>
+                    </label>
+                    <div class="field">
+                        <label for="cfgBetaLogsMinLevel">Minimalny poziom zbieranych logów BETA</label>
+                        <select id="cfgBetaLogsMinLevel">
+                            <option value="info">INFO (pełna diagnostyka: GPS, PLK, alerty, błędy)</option>
+                            <option value="warn">WARN (ostrzeżenia GPS/PLK oraz błędy)</option>
+                            <option value="error">ERROR (wyłącznie błędy krytyczne)</option>
+                        </select>
+                    </div>
                     <button type="button" id="btnSaveSystemConfig" class="btn btn-success">
                         <span class="material-symbols-outlined">save</span> Zapisz konfigurację w Firestore
                     </button>

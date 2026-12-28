@@ -420,12 +420,53 @@ public class StationTrackingService extends Service {
     private double lastFixLng = Double.NaN;
     private long lastFixTimeMs = 0L;
     private long lastGpsProviderFixMs = 0L;
+    private long lastAnyFixMs = 0L;
+    private long lastHeartbeatLogMs = 0L;
+    private long lastLowAccLogMs = 0L;
+    private long lastPlkVetoLogMs = 0L;
+    private boolean gpsStaleLogged = false;
     private String lastNotifSignature = "";
 
     private final Runnable hybridHeartbeatRunnable = new Runnable() {
         @Override
         public void run() {
             if (!running) return;
+            long now = System.currentTimeMillis();
+            if (lastAnyFixMs > 0L && (now - lastAnyFixMs) >= 45_000L && !gpsStaleLogged) {
+                gpsStaleLogged = true;
+                try {
+                    JSONObject d = new JSONObject();
+                    d.put("ageSec", (now - lastAnyFixMs) / 1000L);
+                    if (!Double.isNaN(lastKnownDistToDutyEndKm)) {
+                        d.put("distEndKm", BetaLogStore.round1(lastKnownDistToDutyEndKm));
+                    }
+                    if (lastKnownFix != null) {
+                        d.put("lat4", BetaLogStore.roundCoord4(lastKnownFix.getLatitude()));
+                        d.put("lon4", BetaLogStore.roundCoord4(lastKnownFix.getLongitude()));
+                        if (lastKnownFix.hasAccuracy()) d.put("lastAcc", Math.round(lastKnownFix.getAccuracy()));
+                    }
+                    BetaLogStore.log(StationTrackingService.this, "warn", "gps", "gps_stale", d);
+                } catch (Exception ignored) {}
+            }
+            if ((now - lastHeartbeatLogMs) >= 300_000L) {
+                lastHeartbeatLogMs = now;
+                try {
+                    JSONObject d = new JSONObject();
+                    d.put("train", trainNumber);
+                    d.put("to", toStation);
+                    if (!Double.isNaN(lastKnownDistToDutyEndKm)) {
+                        d.put("distEndKm", BetaLogStore.round1(lastKnownDistToDutyEndKm));
+                    }
+                    d.put("arrivedEnd", arrivedAtDutyEnd);
+                    if (lastKnownFix != null) {
+                        d.put("lat4", BetaLogStore.roundCoord4(lastKnownFix.getLatitude()));
+                        d.put("lon4", BetaLogStore.roundCoord4(lastKnownFix.getLongitude()));
+                        if (lastKnownFix.hasAccuracy()) d.put("acc", Math.round(lastKnownFix.getAccuracy()));
+                        if (lastKnownFix.hasSpeed()) d.put("kmh", Math.round(lastKnownFix.getSpeed() * 3.6f));
+                    }
+                    BetaLogStore.log(StationTrackingService.this, "info", "gps", "gps_heartbeat", d);
+                } catch (Exception ignored) {}
+            }
             evaluateHybridDutyCompletion(Double.NaN, Float.NaN);
             mainHandler.postDelayed(this, 30_000L);
         }
@@ -439,8 +480,16 @@ public class StationTrackingService extends Service {
             handleNativeLocation(location, true);
         }
         @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
-        @Override public void onProviderEnabled(String provider) {}
-        @Override public void onProviderDisabled(String provider) {}
+        @Override public void onProviderEnabled(String provider) {
+            try {
+                BetaLogStore.log(StationTrackingService.this, "info", "gps", "gps_provider_enabled", new JSONObject().put("provider", String.valueOf(provider)));
+            } catch (Exception ignored) {}
+        }
+        @Override public void onProviderDisabled(String provider) {
+            try {
+                BetaLogStore.log(StationTrackingService.this, "warn", "gps", "gps_provider_disabled", new JSONObject().put("provider", String.valueOf(provider)));
+            } catch (Exception ignored) {}
+        }
     };
 
     private final LocationListener networkListener = new LocationListener() {
@@ -583,6 +632,21 @@ public class StationTrackingService extends Service {
         acquireWakeLockSafely();
         startLocationUpdates();
 
+        try {
+            JSONObject d = new JSONObject();
+            d.put("train", trainNumber);
+            d.put("label", trainLabel);
+            d.put("from", fromStation);
+            d.put("to", toStation);
+            d.put("stops", stops.size());
+            d.put("sameDuty", sameDuty);
+            d.put("alerts", alertsEnabled);
+            d.put("tts", ttsEnabled);
+            d.put("critical", criticalMode);
+            d.put("terminal", toStationIsTerminal);
+            BetaLogStore.log(this, "info", "duty", sameDuty ? "duty_updated" : "duty_start", d);
+        } catch (Exception ignored) {}
+
         mainHandler.removeCallbacks(hybridHeartbeatRunnable);
         mainHandler.postDelayed(hybridHeartbeatRunnable, 30_000L);
 
@@ -644,20 +708,38 @@ public class StationTrackingService extends Service {
         boolean hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         boolean hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
         if (!hasFine && !hasCoarse) {
+            BetaLogStore.log(this, "error", "gps", "gps_no_permission", null);
             stopTrackingAndSelf(true);
             return;
         }
 
+        boolean gpsEnabled = false;
+        boolean netEnabled = false;
         try {
-            if (hasFine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            gpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+            if (hasFine && gpsEnabled) {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 4000L, 15.0f, gpsListener, Looper.getMainLooper());
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            try { BetaLogStore.log(this, "error", "gps", "gps_register_err", new JSONObject().put("msg", String.valueOf(e.getMessage()))); } catch (Exception ignored) {}
+        }
 
         try {
-            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            netEnabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+            if (netEnabled) {
                 locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 10000L, 50.0f, networkListener, Looper.getMainLooper());
             }
+        } catch (Exception e) {
+            try { BetaLogStore.log(this, "warn", "gps", "net_register_err", new JSONObject().put("msg", String.valueOf(e.getMessage()))); } catch (Exception ignored) {}
+        }
+
+        try {
+            JSONObject d = new JSONObject();
+            d.put("fine", hasFine);
+            d.put("coarse", hasCoarse);
+            d.put("gpsOn", gpsEnabled);
+            d.put("netOn", netEnabled);
+            BetaLogStore.log(this, (!gpsEnabled ? "warn" : "info"), "gps", "gps_providers_started", d);
         } catch (Exception ignored) {}
 
         gpsRegistered = true;
@@ -689,6 +771,25 @@ public class StationTrackingService extends Service {
         lastCompletedDutyToStation = doneTo;
         lastCompletedDutyReason = reason;
         lastCompletedDutyAtMs = System.currentTimeMillis();
+
+        try {
+            JSONObject d = new JSONObject();
+            d.put("reason", reason);
+            d.put("train", trainNumber);
+            d.put("to", doneTo);
+            if (!Double.isNaN(lastKnownDistToDutyEndKm)) {
+                d.put("distEndKm", BetaLogStore.round1(lastKnownDistToDutyEndKm));
+            }
+            d.put("arrivedEnd", arrivedAtDutyEnd);
+            d.put("plkArr", plkEndActualArrival);
+            d.put("plkDep", plkEndActualDeparture);
+            d.put("plkComp", plkTrainCompleted);
+            if (lastKnownFix != null) {
+                d.put("lat4", BetaLogStore.roundCoord4(lastKnownFix.getLatitude()));
+                d.put("lon4", BetaLogStore.roundCoord4(lastKnownFix.getLongitude()));
+            }
+            BetaLogStore.log(this, "info", "duty", "duty_completed", d);
+        } catch (Exception ignored) {}
 
         postDutyCompletedNotification(doneLabel, doneTo, reason);
         StationTrackingPlugin.emitDutyCompletedFromService(doneKey, doneTo, reason);
@@ -725,6 +826,14 @@ public class StationTrackingService extends Service {
     }
 
     private void stopTrackingAndSelf(boolean notifyJsStopped) {
+        if (running) {
+            try {
+                JSONObject d = new JSONObject();
+                d.put("train", trainNumber);
+                d.put("notifyJs", notifyJsStopped);
+                BetaLogStore.log(this, "info", "sys", "service_stopped", d);
+            } catch (Exception ignored) {}
+        }
         running = false;
         activeTrainKey = "";
         activeTrainLabel = "";
@@ -801,11 +910,56 @@ public class StationTrackingService extends Service {
 
     private void handleNativeLocation(Location loc, boolean isAccurate) {
         if (!running) return;
-        lastKnownFix = loc;
-        lastKnownFixAccurate = isAccurate;
+        long nowMs = System.currentTimeMillis();
+        if (gpsStaleLogged) {
+            gpsStaleLogged = false;
+            try {
+                JSONObject d = new JSONObject();
+                d.put("provider", String.valueOf(loc.getProvider()));
+                d.put("acc", loc.hasAccuracy() ? Math.round(loc.getAccuracy()) : -1);
+                d.put("lat4", BetaLogStore.roundCoord4(loc.getLatitude()));
+                d.put("lon4", BetaLogStore.roundCoord4(loc.getLongitude()));
+                BetaLogStore.log(this, "info", "gps", "gps_recovered", d);
+            } catch (Exception ignored) {}
+        }
+        lastAnyFixMs = nowMs;
 
         double userLat = loc.getLatitude();
         double userLng = loc.getLongitude();
+
+        if (loc.hasAccuracy() && loc.getAccuracy() > 150.0f && (nowMs - lastLowAccLogMs) >= 60_000L) {
+            lastLowAccLogMs = nowMs;
+            try {
+                JSONObject d = new JSONObject();
+                d.put("acc", Math.round(loc.getAccuracy()));
+                d.put("provider", String.valueOf(loc.getProvider()));
+                d.put("lat4", BetaLogStore.roundCoord4(userLat));
+                d.put("lon4", BetaLogStore.roundCoord4(userLng));
+                BetaLogStore.log(this, "warn", "gps", "gps_low_accuracy", d);
+            } catch (Exception ignored) {}
+        }
+
+        if (!Double.isNaN(lastFixLat) && lastFixTimeMs > 0L) {
+            long dtMs = nowMs - lastFixTimeMs;
+            if (dtMs > 0L && dtMs <= 15_000L) {
+                double jumpKm = distanceKm(lastFixLat, lastFixLng, userLat, userLng);
+                if (jumpKm > 5.0) {
+                    try {
+                        JSONObject d = new JSONObject();
+                        d.put("jumpKm", BetaLogStore.round1(jumpKm));
+                        d.put("dtSec", BetaLogStore.round1(dtMs / 1000.0));
+                        d.put("provider", String.valueOf(loc.getProvider()));
+                        d.put("acc", loc.hasAccuracy() ? Math.round(loc.getAccuracy()) : -1);
+                        d.put("lat4", BetaLogStore.roundCoord4(userLat));
+                        d.put("lon4", BetaLogStore.roundCoord4(userLng));
+                        BetaLogStore.log(this, "warn", "gps", "gps_jump", d);
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        lastKnownFix = loc;
+        lastKnownFixAccurate = isAccurate;
 
         StationTrackingPlugin.emitLocationFromService(loc, isAccurate);
 
@@ -876,6 +1030,17 @@ public class StationTrackingService extends Service {
                         StationTtsSpeaker.cancelPending();
                         postStationArrivalNotification(this, st.name, minDist, trainLabel, criticalMode, atDutyEnd);
                         StationTrackingPlugin.emitStationArrivalFromService(st.name, minDist, arrivalKey);
+                        try {
+                            JSONObject d = new JSONObject();
+                            d.put("station", st.name);
+                            d.put("distKm", BetaLogStore.round1(minDist));
+                            d.put("acc", loc.hasAccuracy() ? Math.round(loc.getAccuracy()) : -1);
+                            d.put("critical", criticalMode);
+                            d.put("isEnd", atDutyEnd);
+                            d.put("lat4", BetaLogStore.roundCoord4(userLat));
+                            d.put("lon4", BetaLogStore.roundCoord4(userLng));
+                            BetaLogStore.log(this, "info", "alert", "alert_arrival", d);
+                        } catch (Exception ignored) {}
                     }
                 }
             }
@@ -1017,6 +1182,19 @@ public class StationTrackingService extends Service {
                     StationTtsSpeaker.speakApproachAfterChime(this, segEnd.name, TTS_DELAY_AFTER_APPROACH_CHIME_MS, criticalMode);
                 }
                 StationTrackingPlugin.emitStationAlertFromService(segEnd.name, segEndDist, alertKey);
+                try {
+                    JSONObject d = new JSONObject();
+                    d.put("station", segEnd.name);
+                    d.put("distKm", BetaLogStore.round1(segEndDist));
+                    d.put("thrKm", BetaLogStore.round1(approachThresholdKm));
+                    d.put("acc", loc.hasAccuracy() ? Math.round(loc.getAccuracy()) : -1);
+                    d.put("critical", criticalMode);
+                    d.put("tts", ttsEnabled);
+                    d.put("isEnd", nextIsEnd);
+                    d.put("lat4", BetaLogStore.roundCoord4(userLat));
+                    d.put("lon4", BetaLogStore.roundCoord4(userLng));
+                    BetaLogStore.log(this, "info", "alert", "alert_approach", d);
+                } catch (Exception ignored) {}
             }
         } else if (segEndDist <= STATION_PROXIMITY_KM) {
             cancelStationAlertNotification();
@@ -1045,6 +1223,21 @@ public class StationTrackingService extends Service {
         // Veto GPS: jeśli mamy świeży odczyt GPS i jesteśmy ponad 3 km od stacji DO (i jeszcze na nią nie wjechaliśmy),
         // NIE wolno automatycznie kończyć obsługi na podstawie samego PLK (chroni przed błędem/prognozą z PLK).
         boolean gpsVetoesPlkOnly = !arrivedAtDutyEnd && !Double.isNaN(effectiveDistKm) && effectiveDistKm > 3.0;
+        if (gpsVetoesPlkOnly && (plkEndActualArrival || plkEndActualDeparture || plkTrainCompleted) && (now - lastPlkVetoLogMs) >= 180_000L) {
+            lastPlkVetoLogMs = now;
+            try {
+                JSONObject d = new JSONObject();
+                d.put("distEndKm", BetaLogStore.round1(effectiveDistKm));
+                d.put("plkArr", plkEndActualArrival);
+                d.put("plkDep", plkEndActualDeparture);
+                d.put("plkComp", plkTrainCompleted);
+                if (lastKnownFix != null) {
+                    d.put("lat4", BetaLogStore.roundCoord4(lastKnownFix.getLatitude()));
+                    d.put("lon4", BetaLogStore.roundCoord4(lastKnownFix.getLongitude()));
+                }
+                BetaLogStore.log(this, "warn", "plk", "plk_vetoed_by_gps", d);
+            } catch (Exception ignored) {}
+        }
 
         // Śledź postój / oddalenie po wjeździe na stację końcową obsługi
         if (arrivedAtDutyEnd) {
@@ -1110,6 +1303,8 @@ public class StationTrackingService extends Service {
             boolean foundArr = false;
             boolean foundDep = false;
             boolean foundCompleted = false;
+            int httpCode = -1;
+            String errMsg = null;
             HttpURLConnection conn = null;
             try {
                 URL url = new URL(DELAY_DB_REST_BASE + docId);
@@ -1117,7 +1312,8 @@ public class StationTrackingService extends Service {
                 conn.setRequestMethod("GET");
                 conn.setConnectTimeout(6000);
                 conn.setReadTimeout(6000);
-                if (conn.getResponseCode() == 200) {
+                httpCode = conn.getResponseCode();
+                if (httpCode == 200) {
                     StringBuilder sb = new StringBuilder();
                     try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                         String line;
@@ -1175,10 +1371,27 @@ public class StationTrackingService extends Service {
                         }
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                errMsg = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
             } finally {
                 if (conn != null) conn.disconnect();
             }
+
+            try {
+                JSONObject d = new JSONObject();
+                d.put("doc", docId);
+                d.put("http", httpCode);
+                d.put("arr", foundArr);
+                d.put("dep", foundDep);
+                d.put("comp", foundCompleted);
+                if (!Double.isNaN(lastKnownDistToDutyEndKm)) {
+                    d.put("distEndKm", BetaLogStore.round1(lastKnownDistToDutyEndKm));
+                }
+                if (errMsg != null) {
+                    d.put("err", errMsg);
+                }
+                BetaLogStore.log(StationTrackingService.this, errMsg != null || (httpCode > 0 && httpCode != 200) ? "warn" : "info", "plk", "plk_poll", d);
+            } catch (Exception ignored) {}
 
             final boolean fArr = foundArr;
             final boolean fDep = foundDep;

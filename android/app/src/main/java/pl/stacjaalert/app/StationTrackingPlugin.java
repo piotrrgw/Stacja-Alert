@@ -589,6 +589,38 @@ public class StationTrackingPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void peekNativeLogs(PluginCall call) {
+        int maxItems = call.getInt("maxItems", 100);
+        BetaLogStore.PeekResult res = BetaLogStore.peek(getContext(), maxItems);
+        JSObject out = new JSObject();
+        try {
+            out.put("entries", new JSArray(res.entries.toString()));
+        } catch (Exception e) {
+            out.put("entries", new JSArray());
+        }
+        out.put("count", res.count);
+        out.put("totalBuffered", res.totalBuffered);
+        out.put("androidSdk", BetaLogStore.getAndroidSdk());
+        out.put("deviceModel", BetaLogStore.getDeviceModel());
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void ackNativeLogs(PluginCall call) {
+        int count = call.getInt("count", 0);
+        int remaining = BetaLogStore.ack(getContext(), count);
+        JSObject out = new JSObject();
+        out.put("remaining", remaining);
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void clearNativeLogs(PluginCall call) {
+        BetaLogStore.clear(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
     public void getStatus(PluginCall call) {
         Context ctx = getContext();
         boolean hasFine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;

@@ -110,6 +110,11 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/system/config).data.get('disableTelemetry', false) != true;
     }
 
+    function isBetaLogsAllowedByConfig() {
+      return !exists(/databases/$(database)/documents/system/config)
+        || get(/databases/$(database)/documents/system/config).data.get('betaLogsEnabled', true) != false;
+    }
+
     // =========================================================================
     // --- WALIDATORY OGÓLNE ---
     // =========================================================================
@@ -140,15 +145,16 @@ service cloud.firestore {
 
     function isValidAdminModuleAt(list, idx) {
       return list.size() <= idx
-        || (list[idx] is string && list[idx] in ['telemetry', 'reports', 'config']);
+        || (list[idx] is string && list[idx] in ['telemetry', 'reports', 'config', 'logs']);
     }
 
     function isValidAdminModules(list) {
       return list is list
-        && list.size() <= 3
+        && list.size() <= 4
         && isValidAdminModuleAt(list, 0)
         && isValidAdminModuleAt(list, 1)
-        && isValidAdminModuleAt(list, 2);
+        && isValidAdminModuleAt(list, 2)
+        && isValidAdminModuleAt(list, 3);
     }
 
     function isValidAdminCreate(uid) {
@@ -163,7 +169,7 @@ service cloud.firestore {
       let isBootstrapPayload = isBootstrapSuperAdmin()
         && request.resource.data.role == 'superadmin'
         && request.resource.data.active == true
-        && request.resource.data.modules.size() == 3;
+        && request.resource.data.modules.size() == 4;
       let isPendingPayload = request.resource.data.role == 'pending'
         && request.resource.data.active == false
         && request.resource.data.modules.size() == 0;
@@ -258,14 +264,22 @@ service cloud.firestore {
     function isValidSystemConfig() {
       let allowed = [
         'maintenanceMode', 'maintenanceMessage', 'disableTelemetry',
+        'betaLogsEnabled', 'betaLogsMinLevel', 'betaDebugClients',
+        'announcements', 'updatedAt', 'updatedBy'
+      ];
+      let req = [
+        'maintenanceMode', 'maintenanceMessage', 'disableTelemetry',
         'announcements', 'updatedAt', 'updatedBy'
       ];
       return hasEmailToken()
         && hasOnlyAllowedFields(allowed)
-        && hasRequiredFields(allowed)
+        && hasRequiredFields(req)
         && request.resource.data.maintenanceMode is bool
         && validStr('maintenanceMessage', 0, 500)
         && request.resource.data.disableTelemetry is bool
+        && (!('betaLogsEnabled' in request.resource.data) || request.resource.data.betaLogsEnabled is bool)
+        && (!('betaLogsMinLevel' in request.resource.data) || (request.resource.data.betaLogsMinLevel is string && request.resource.data.betaLogsMinLevel in ['info', 'warn', 'error']))
+        && (!('betaDebugClients' in request.resource.data) || (request.resource.data.betaDebugClients is list && request.resource.data.betaDebugClients.size() <= 30))
         && isValidAnnouncementsList(request.resource.data.announcements)
         && request.resource.data.updatedAt == request.time
         && request.resource.data.updatedBy == request.auth.token.email;
@@ -388,6 +402,54 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
+    function isValidBetaLogBatch(batchId) {
+      let allowed = [
+        'clientId', 'sessionId', 'appVersion', 'appBuild', 'nativeVersionCode',
+        'platform', 'androidSdk', 'deviceModel', 'trainNumber', 'flushReason',
+        'maxLevel', 'eventCount', 'errorCount', 'categories', 'startedAt',
+        'endedAt', 'createdAt', 'expiresAt', 'entriesJson'
+      ];
+      return batchId.size() >= 10 && batchId.size() <= 64
+        && hasOnlyAllowedFields(allowed)
+        && hasRequiredFields(allowed)
+        && request.resource.data.clientId is string
+        && request.resource.data.clientId.matches('^sa_[a-zA-Z0-9_-]{8,56}$')
+        && validStr('sessionId', 6, 64)
+        && validStr('appVersion', 1, 32)
+        && request.resource.data.appBuild is int
+        && request.resource.data.appBuild >= 1
+        && request.resource.data.appBuild <= 100000
+        && request.resource.data.nativeVersionCode is int
+        && request.resource.data.nativeVersionCode >= 1
+        && request.resource.data.nativeVersionCode <= 100000
+        && request.resource.data.platform in ['android', 'web']
+        && request.resource.data.androidSdk is int
+        && request.resource.data.androidSdk >= 0
+        && request.resource.data.androidSdk <= 99
+        && validStr('deviceModel', 1, 80)
+        && validStr('trainNumber', 0, 32)
+        && validStr('flushReason', 1, 32)
+        && request.resource.data.maxLevel in ['info', 'warn', 'error', 'fatal']
+        && request.resource.data.eventCount is int
+        && request.resource.data.eventCount >= 1
+        && request.resource.data.eventCount <= 150
+        && request.resource.data.errorCount is int
+        && request.resource.data.errorCount >= 0
+        && request.resource.data.errorCount <= request.resource.data.eventCount
+        && request.resource.data.categories is list
+        && request.resource.data.categories.size() >= 1
+        && request.resource.data.categories.size() <= 10
+        && request.resource.data.startedAt is int
+        && request.resource.data.startedAt >= 1700000000000
+        && request.resource.data.endedAt is int
+        && request.resource.data.endedAt >= request.resource.data.startedAt
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(30, 'd')
+        && validStr('entriesJson', 2, 65000);
+    }
+
     // =========================================================================
     // --- REGUŁY KOLEKCJI ---
     // =========================================================================
@@ -432,14 +494,22 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // 5. Niemodyfikowalny dziennik audytu operacji panelu (append-only, jak history w AKB)
+    // 5. Paczki logów diagnostycznych BETA (z serwerowym kill-switchem i TTL 14 dni)
+    match /beta_logs/{batchId} {
+      allow read: if hasModule('logs');
+      allow create: if isBetaLogsAllowedByConfig() && isValidBetaLogBatch(batchId);
+      allow update: if false;
+      allow delete: if isSuperAdmin();
+    }
+
+    // 6. Niemodyfikowalny dziennik audytu operacji panelu (append-only, jak history w AKB)
     match /audit_logs/{logId} {
       allow read: if isSuperAdmin();
       allow create: if isActiveStaff() && isValidAuditLogCreate(logId);
       allow update, delete: if false;
     }
 
-    // 6. Domyślna blokada wszystkich pozostałych ścieżek (Zero-Trust)
+    // 7. Domyślna blokada wszystkich pozostałych ścieżek (Zero-Trust)
     match /{document=**} {
       allow read, write: if false;
     }
