@@ -46,7 +46,7 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
   - **APK:** pobiera `StacjaAlert-vX.Y.Z-bN.apk`, sprawdza `canRequestPackageInstalls()` i otwiera instalator przez `FileProvider`.
 
 ## 4. Warstwa webowa (`web/`)
-- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.5"`, `APP_BUILD="6"`, `NATIVE_VERSION_CODE=3`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
+- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.6"`, `APP_BUILD="7"`, `NATIVE_VERSION_CODE=3`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
 - `web/js/beta_logger.js`: moduł diagnostyczny BETA (`window.StacjaBetaLog`) łączący zdarzenia JS + natywny `BetaLogStore` i wysyłający paczki JSON do `stacja-alert/beta_logs` (co 10 min, przy błędach, po zakończeniu obsługi i powrocie online).
 - `web/index.html` + `web/js/index.js` + `web/css/index.css`:
   - Ekran startowy **Konfiguracja obsługi (`#dutySetupPanel`)** gdy brak aktywnej obsługi w `SA_ACTIVE_DUTY_V1`.

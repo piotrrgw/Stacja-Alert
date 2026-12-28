@@ -2476,6 +2476,35 @@ window.flushTelemetryQueue = async function() {
     }
 };
 
+window._lastTelemetrySuccessMs = 0;
+
+function safeTelemetryStr(val, fallback, maxLen) {
+    const s = String(val === undefined || val === null ? '' : val).trim();
+    const out = s.length > 0 ? s : String(fallback || 'Brak');
+    return out.slice(0, maxLen || 64);
+}
+
+function sanitizeTelemetryHistory(rawList, fallbackVer, fallbackBuild) {
+    if (!Array.isArray(rawList)) return [];
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+        const it = rawList[i];
+        if (!it || typeof it !== 'object') continue;
+        const bInt = Math.max(1, Math.min(100000, parseInt(it.build || fallbackBuild || '1', 10) || 1));
+        out.push({
+            id: safeTelemetryStr(it.id, Date.now() + '_' + i, 64),
+            time: safeTelemetryStr(it.time, new Date().toLocaleString('pl-PL'), 64),
+            trigger: safeTelemetryStr(it.trigger, 'app_open', 64),
+            version: safeTelemetryStr(it.version, fallbackVer || 'v1.0.6', 32),
+            build: bInt,
+            network: safeTelemetryStr(it.network, 'Nieznana', 64),
+            stationsSync: safeTelemetryStr(it.stationsSync, 'Brak', 64),
+            trainsSync: safeTelemetryStr(it.trainsSync, 'Brak', 64)
+        });
+    }
+    return out.slice(-25);
+}
+
 window.sendTelemetry = async function(triggerSource) {
     if (!window.isStacjaTelemetryEnabled()) return;
     const clientId = window.getStacjaClientId();
@@ -2495,33 +2524,36 @@ window.sendTelemetry = async function(triggerSource) {
 
     const lastStationsSync = localStorage.getItem('STATIONS_SYNC_TIMESTAMP');
     const lastTrainsSync = localStorage.getItem('TRAINS_SYNC_TIMESTAMP');
-    const userSection = String(localStorage.getItem('AKB_USER_SECTION') || 'Nie wybrano').slice(0, 80);
-    const nowStr = new Date().toLocaleString('pl-PL').slice(0, 64);
-    const stationsStr = (lastStationsSync ? new Date(parseInt(lastStationsSync, 10)).toLocaleString('pl-PL') : 'Brak').slice(0, 64);
-    const trainsStr = (lastTrainsSync ? new Date(parseInt(lastTrainsSync, 10)).toLocaleString('pl-PL') : 'Brak').slice(0, 64);
-    const trigStr = String(triggerSource || 'app_open').slice(0, 64);
-    const appVerStr = String(window.APP_VERSION || 'v1.0.4').slice(0, 32);
-    const appBuildInt = Math.max(1, parseInt(window.APP_BUILD || '1', 10) || 1);
-    const nativeCodeInt = Math.max(1, parseInt(window.NATIVE_VERSION_CODE || '1', 10) || 1);
+    const userSection = safeTelemetryStr(localStorage.getItem('AKB_USER_SECTION'), 'Nie wybrano', 80);
+    const nowStr = safeTelemetryStr(new Date().toLocaleString('pl-PL'), 'Brak', 64);
+    const parsedStTs = lastStationsSync ? parseInt(lastStationsSync, 10) : NaN;
+    const parsedTrTs = lastTrainsSync ? parseInt(lastTrainsSync, 10) : NaN;
+    const stationsStr = safeTelemetryStr(!isNaN(parsedStTs) && parsedStTs > 0 ? new Date(parsedStTs).toLocaleString('pl-PL') : 'Brak', 'Brak', 64);
+    const trainsStr = safeTelemetryStr(!isNaN(parsedTrTs) && parsedTrTs > 0 ? new Date(parsedTrTs).toLocaleString('pl-PL') : 'Brak', 'Brak', 64);
+    const trigStr = safeTelemetryStr(triggerSource, 'app_open', 64);
+    const appVerStr = safeTelemetryStr(window.APP_VERSION, 'v1.0.6', 32);
+    const appBuildInt = Math.max(1, Math.min(100000, parseInt(window.APP_BUILD || '1', 10) || 1));
+    const nativeCodeInt = Math.max(1, Math.min(100000, parseInt(window.NATIVE_VERSION_CODE || '1', 10) || 1));
     const themeVal = (document.documentElement.getAttribute('data-theme') === 'light') ? 'light' : 'dark';
-    const uaStr = String(navigator.userAgent || 'unknown').slice(0, 350);
-    const scrStr = String((window.screen ? (window.screen.width + 'x' + window.screen.height) : 'unknown')).slice(0, 32);
+    const uaStr = safeTelemetryStr(navigator.userAgent, 'unknown', 350);
+    const scrStr = safeTelemetryStr((window.screen ? (window.screen.width + 'x' + window.screen.height) : 'unknown'), 'unknown', 32);
+    const netStr = safeTelemetryStr(network, 'Nieznana', 64);
 
     const historyEntry = {
-        id: Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        id: safeTelemetryStr(Date.now() + '_' + Math.random().toString(36).slice(2, 7), 'ev_' + Date.now(), 64),
         time: nowStr,
         trigger: trigStr,
         version: appVerStr,
         build: appBuildInt,
-        network: network.slice(0, 64),
+        network: netStr,
         stationsSync: stationsStr,
         trainsSync: trainsStr
     };
 
     let recentHistory = [];
     try { recentHistory = JSON.parse(localStorage.getItem('SA_TELEMETRY_HISTORY') || '[]'); } catch (e) {}
-    if (!Array.isArray(recentHistory)) recentHistory = [];
-    if (trigStr !== 'queue_retry_flush') {
+    recentHistory = sanitizeTelemetryHistory(recentHistory, appVerStr, appBuildInt);
+    if (trigStr !== 'queue_retry_flush' || recentHistory.length === 0) {
         recentHistory.push(historyEntry);
         if (recentHistory.length > 25) recentHistory = recentHistory.slice(-25);
         try { localStorage.setItem('SA_TELEMETRY_HISTORY', JSON.stringify(recentHistory)); } catch (e) {}
@@ -2529,6 +2561,18 @@ window.sendTelemetry = async function(triggerSource) {
     }
 
     if (window._isTelemetrySending || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        return;
+    }
+
+    // Szanuj serwerowy limit anty-flood (>= 1 s między kolejnymi aktualizacjami tego samego clientId)
+    const sinceLastOk = Date.now() - (window._lastTelemetrySuccessMs || 0);
+    if (window._lastTelemetrySuccessMs > 0 && sinceLastOk < 2000) {
+        if (!window._telemetryRetryTimer) {
+            window._telemetryRetryTimer = setTimeout(() => {
+                window._telemetryRetryTimer = null;
+                window.flushTelemetryQueue();
+            }, 2500);
+        }
         return;
     }
 
@@ -2544,7 +2588,7 @@ window.sendTelemetry = async function(triggerSource) {
             userSection: userSection,
             userAgent: uaStr,
             screenSize: scrStr,
-            networkType: network.slice(0, 64),
+            networkType: netStr,
             theme: themeVal,
             lastSyncStations: stationsStr,
             lastSyncTrains: trainsStr,
@@ -2554,6 +2598,7 @@ window.sendTelemetry = async function(triggerSource) {
             history: recentHistory.slice(-25)
         };
         await setDoc(doc(stacjaDb, 'system', 'telemetry', 'clients', clientId), payloadToSend);
+        window._lastTelemetrySuccessMs = Date.now();
         try { localStorage.removeItem('SA_TELEMETRY_PENDING'); } catch (e) {}
         if (window._telemetryRetryTimer) {
             clearTimeout(window._telemetryRetryTimer);
@@ -2561,6 +2606,14 @@ window.sendTelemetry = async function(triggerSource) {
         }
     } catch (e) {
         console.warn('[StacjaAlert Telemetry] Błąd wysyłki (ponowię przy kolejnym zdarzeniu):', e);
+        if (window.StacjaBetaLog && typeof window.StacjaBetaLog.log === 'function') {
+            window.StacjaBetaLog.log('error', 'app', 'telemetry_send_error', {
+                code: String((e && e.code) || 'unknown').slice(0, 64),
+                msg: String((e && e.message) || e || '').slice(0, 220),
+                trigger: trigStr,
+                histLen: recentHistory.length
+            });
+        }
         if (!window._telemetryRetryTimer) {
             window._telemetryRetryTimer = setTimeout(() => {
                 window._telemetryRetryTimer = null;
@@ -2571,6 +2624,24 @@ window.sendTelemetry = async function(triggerSource) {
         window._isTelemetrySending = false;
     }
 };
+
+// Gwarantowany ping telemetrii po starcie oraz przy powrocie aplikacji z tła (niezależnie od pobierzDane/sectionModal)
+setTimeout(() => {
+    if (!window._lastTelemetrySuccessMs) {
+        window.sendTelemetry('app_boot_ping');
+    }
+}, 3500);
+
+if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            const age = Date.now() - (window._lastTelemetrySuccessMs || 0);
+            if (!window._lastTelemetrySuccessMs || age >= 120000) {
+                window.sendTelemetry('app_resume');
+            }
+        }
+    });
+}
 
 window.addEventListener('online', () => {
     const netMsg = document.getElementById('networkStatus');
