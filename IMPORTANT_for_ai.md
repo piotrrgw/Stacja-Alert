@@ -1,19 +1,23 @@
-# KRYTYCZNE ZASADY I INSTRUKCJE DLA SZTUCZNEJ INTELIGENCJI (AI) — AKB-app
+# KRYTYCZNE ZASADY I INSTRUKCJE DLA SZTUCZNEJ INTELIGENCJI (AI) — Stacja Alert
 
-Niniejszy plik definiuje nienaruszalne reguły wytwarzania kodu, budowania paczek APK, bezpieczeństwa oraz utrzymania dokumentacji w repozytorium **AKB-app** (natywna kliencka aplikacja Android **Asystent Kas Biletowych**).
-
----
-
-## 1. ZAKRES REPOZYTORIUM (TYLKO WERSJA KLIENCKA)
-
-* **Wyłącznie klient (`pl.akb.asystent`):** Repozytorium `AKB-app` buduje wyłącznie jedną, kliencką aplikację Android APK. Nie dodawaj żadnych flavorów administracyjnych, paneli edytorskich ani ekranów `login.html` / `dashboard.html`.
-* **Parytet z PWA (`kasy.biletowe`):** Aplikacja APK jest natywną alternatywą dla PWA. Wdrażając nowe funkcje klienckie w `kasy.biletowe`, przenoś je również do `AKB-app/web/`, zachowując natywne integracje w `web/js/native_bridge.js`, `web/js/index.js`, `web/js/history.js` i `web/js/app_updater.js`.
+Niniejszy plik definiuje nienaruszalne reguły wytwarzania kodu, budowania paczek APK / OTA, bezpieczeństwa publicznego repozytorium oraz utrzymania dokumentacji w projekcie **Stacja Alert** (`pl.stacjaalert.app`).
 
 ---
 
-## 2. BEZPIECZEŃSTWO (PRZYSZŁA PUBLIKACJA REPOZYTORIUM)
+## 1. ZAKRES REPOZYTORIUM (NIEZALEŻNY PROJEKT KLIENCKI)
 
-Repozytorium może zostać w przyszłości udostępnione publicznie. **Bezwzględnie zabronione jest commitowanie:**
+* **Wyłącznie Stacja Alert (`pl.stacjaalert.app`):** Repozytorium `piotrrgw/Stacja-Alert` buduje wyłącznie lekką, kliencką aplikację Android do obsługi pociągu (konfiguracja odcinka `OD → DO`, rozkład jazdy, opóźnienia LIVE, perony, kanały radiowe, GSM-R, `[R]`, alarm zbliżania 5 km + TTS, gong wjazdu 500 m, hybrydowe zakończenie obsługi, kanał krytyczny DND/wyciszenie, historia wykonania).
+* **Zakaz modułów kas biletowych i paneli admina:** Nigdy nie dodawaj pobierania ani widoków kas biletowych (`offices_*`), wyszukiwarki kas, kodów EPA, ani paneli administracyjnych (`login.html` / `dashboard.html`).
+* **Separacja projektów Firebase:**
+  * Własny projekt **`stacja-alert` (`stacjaDb`)** służy wyłącznie do własnej telemetrii (`system/telemetry/clients/sa_*`), zgłoszeń awarii (`zgloszenia_awarii`) oraz konfiguracji/komunikatów (`system/config`).
+  * Zewnętrzne bazy (`trasy-ic`, `akb-data`, `train-delay-ic` oraz `asystent-kas-biletowych/system/db_status`) służą wyłącznie do odczytu rozkładów, słownika GPS/radio i opóźnień LIVE (nie zapisuj telemetrii ani awarii do projektu AKB).
+  * W hybrydowym zakończeniu obsługi PLK zawsze wymagaj potwierdzenia wykonania (`cf == 1` / `isConfirmed === true`) — nigdy nie traktuj prognozowanych pól `aa`/`ad` jako faktycznego postoju — oraz zachowuj veto GPS (`> 3 km` od stacji DO).
+
+---
+
+## 2. BEZPIECZEŃSTWO (REPOZYTORIUM PUBLICZNE)
+
+Repozytorium `piotrrgw/Stacja-Alert` jest **publiczne**. **Bezwzględnie zabronione jest commitowanie:**
 * Plików kluczy (`*.keystore`, `*.jks`, `*.p12`, `*.pem`),
 * Pliku `android/signing.properties` ani jakichkolwiek haseł/aliasów klucza w `build.gradle` lub skryptach,
 * Plików `android/local.properties`, `klucz-firebase.json`, `.env*`,
@@ -23,20 +27,21 @@ Repozytorium może zostać w przyszłości udostępnione publicznie. **Bezwzglę
 
 ## 3. BIEŻĄCA AKTUALIZACJA DOKUMENTACJI TECHNICZNEJ (`readme_ai.md`)
 
-* Po **każdej** zmianie w kodzie webowym (`web/`), warstwie natywnej (`android/`) lub skryptach budowania (`scripts/`) natychmiast zaktualizuj `readme_ai.md`.
+* Po **każdej** zmianie w kodzie webowym (`web/`), warstwie natywnej (`android/`), regułach Firestore (`firestore.rules`) lub skryptach budowania (`scripts/`) natychmiast zaktualizuj `readme_ai.md`.
 
 ---
 
-## 4. KONTROLA WERSJONOWANIA (`web/env.js`)
+## 4. KONTROLA WERSJONOWANIA I WYDAŃ OTA vs APK (`web/env.js`)
 
-* **Wersjonowanie WYŁĄCZNIE na wyraźne polecenie użytkownika:** Nigdy nie podbijaj samodzielnie `APP_VERSION` ani `APP_BUILD` w `web/env.js` (ani `version` w `package.json`).
-* Gradle w `android/app/build.gradle` odczytuje `versionName` i `versionCode` automatycznie z `web/env.js`.
+* **Wersjonowanie WYŁĄCZNIE na wyraźne polecenie użytkownika lub przy publikacji wydania:** Nie podbijaj samowolnie `APP_VERSION`, `APP_BUILD` ani `NATIVE_VERSION_CODE` w `web/env.js` (ani `version` w `package.json`).
+* **Zmiany tylko w `web/` (OTA):** podbij `APP_VERSION` i `APP_BUILD` bez zmiany `NATIVE_VERSION_CODE` — aplikacja pobierze lekką aktualizację `stacja-alert-web.zip` (SHA-256 + auto-rollback) bez reinstalacji APK.
+* **Zmiany w `android/` (Java, Manifest, zasoby):** podbij także `NATIVE_VERSION_CODE` w `web/env.js` — Gradle automatycznie odczyta `versionName`, `versionCode` i `NATIVE_VERSION_CODE`, a aplikacja uruchomi nakładkową aktualizację APK.
 
 ---
 
 ## 5. OCHRONA PRZED BŁĘDAMI PARSERA MARKDOWN (CRITICAL WORKAROUND)
 
-W kodzie JS wewnątrz `web/` bezwzględnie stosuj standard AKB:
+W kodzie JS wewnątrz `web/` bezwzględnie stosuj poniższe reguły:
 1. **Zakaz template literals z HTML:** nie używaj backticków z `${}` do budowania HTML — stosuj konkatenację `+`.
 2. **Kodowanie HEX ostrych nawiasów:** w stringach HTML w JS zapisuj `<` jako `\x3C` oraz `>` jako `\x3E`.
 3. **Rozbijanie encji HTML:** deklaruj encje jako `'&' + 'quot;'`, `'&' + 'amp;'`.
