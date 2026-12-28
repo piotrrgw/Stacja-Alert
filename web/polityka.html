@@ -61,17 +61,17 @@
                 Polityka Prywatności — Stacja Alert
             </h1>
             <p style="margin: 0; color: var(--text-muted); font-size: 0.9rem;">
-                Zasady przetwarzania danych lokalnych i ochrony prywatności
+                Zasady przetwarzania danych i ochrony prywatności
             </p>
         </header>
 
         <section class="policy-card">
-            <h2><span class="material-symbols-outlined">verified_user</span> 1. Brak telemetrii i danych osobowych</h2>
+            <h2><span class="material-symbols-outlined">verified_user</span> 1. Niezależny projekt i brak danych osobowych</h2>
             <p>
-                <strong>Stacja Alert</strong> jest niezależną aplikacją pomocniczą dla drużyn pociągowych. Aplikacja <strong>nie zbiera telemetrii</strong>, nie tworzy identyfikatorów śledzących, nie posiada kont użytkowników i nie przesyła danych o Twoim urządzeniu ani aktywności na żadne serwery analityczne.
+                <strong>Stacja Alert</strong> działa w oparciu o własny, odizolowany projekt chmurowy Firebase (<code>stacja-alert</code>). Aplikacja nie posiada kont użytkowników, nie zbiera haseł ani danych osobowych i nie przekazuje telemetrii do zewnętrznych projektów.
             </p>
             <div class="highlight-box">
-                <strong style="color: var(--open);">100% prywatności:</strong> jedyne dane opuszczające telefon to opcjonalne, samodzielnie wysłane formularze (zgłoszenie awarii lub zgłoszenie kanału radiowego).
+                <strong style="color: var(--open);">Diagnostyka techniczna:</strong> aplikacja przesyła wyłącznie anonimowy status wersji aplikacji, losowy identyfikator instalacji (<code>sa_...</code>), typ sieci oraz daty synchronizacji rozkładów — możesz ją wyłączyć jednym kliknięciem poniżej.
             </div>
         </section>
 
@@ -83,18 +83,15 @@
         </section>
 
         <section class="policy-card">
-            <h2><span class="material-symbols-outlined">database</span> 3. Pamięć lokalna Offline</h2>
-            <ul>
-                <li><strong>Rozkłady jazdy i słownik stacji (GPS / radio):</strong> zapisywane w pamięci telefonu (<code>IndexedDB / localForage</code>), aby aplikacja działała bez zasięgu w pociągu.</li>
-                <li><strong>Ustawienia użytkownika:</strong> aktywna obsługa (OD → DO), preferencje alarmu/TTS/trybu krytycznego, ulubione pociągi, motyw i rozmiar czcionki (<code>localStorage</code>).</li>
-            </ul>
-        </section>
-
-        <section class="policy-card">
-            <h2><span class="material-symbols-outlined">system_update</span> 4. Aktualizacje aplikacji</h2>
-            <p>
-                Aplikacja sprawdza dostępność aktualizacji w publicznym repozytorium <strong>GitHub Releases</strong> (<code>piotrrgw/Stacja-Alert</code>). Zapytania te służą wyłącznie do pobrania manifestu wersji i paczki aktualizacyjnej (OTA lub APK).
-            </p>
+            <h2><span class="material-symbols-outlined">tune</span> 3. Zarządzanie diagnostyką Stacja Alert</h2>
+            <div style="background: rgba(0,0,0,0.2); padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.9rem;">
+                <div>Status diagnostyki: <strong id="saTeleStatus">Aktywna</strong></div>
+                <div style="margin-top: 6px; font-size: 0.82rem; color: var(--text-muted);">ID instalacji: <code id="saClientIdDisp">-</code></div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+                <button type="button" id="btnSaToggleTele" class="btn-sync" onclick="toggleSaTelemetry()" style="margin:0; min-height:46px;">Przełącz diagnostykę</button>
+                <button type="button" class="btn-sync" onclick="resetSaTelemetryId()" style="margin:0; min-height:46px; background: var(--closed-bg-subtle); color: var(--closed); border: 1px solid var(--closed);">Usuń identyfikator i wyłącz diagnostykę</button>
+            </div>
         </section>
 
         <div style="text-align: center; margin-top: 24px;">
@@ -103,5 +100,34 @@
             </a>
         </div>
     </div>
+    <script>
+        function renderSaTeleUi() {
+            var disabled = localStorage.getItem('SA_TELEMETRY_DISABLED') === 'true';
+            var cid = localStorage.getItem('SA_CLIENT_ID') || 'Brak';
+            var stEl = document.getElementById('saTeleStatus');
+            var cidEl = document.getElementById('saClientIdDisp');
+            var btn = document.getElementById('btnSaToggleTele');
+            if (stEl) {
+                stEl.textContent = disabled ? 'Wyłączona' : 'Aktywna (stacja-alert)';
+                stEl.style.color = disabled ? 'var(--warning)' : 'var(--open)';
+            }
+            if (cidEl) cidEl.textContent = cid;
+            if (btn) btn.textContent = disabled ? 'Włącz diagnostykę techniczną' : 'Wyłącz diagnostykę techniczną';
+        }
+        function toggleSaTelemetry() {
+            var disabled = localStorage.getItem('SA_TELEMETRY_DISABLED') === 'true';
+            localStorage.setItem('SA_TELEMETRY_DISABLED', disabled ? 'false' : 'true');
+            if (!disabled) localStorage.removeItem('SA_TELEMETRY_PENDING');
+            renderSaTeleUi();
+        }
+        function resetSaTelemetryId() {
+            localStorage.setItem('SA_TELEMETRY_DISABLED', 'true');
+            localStorage.removeItem('SA_CLIENT_ID');
+            localStorage.removeItem('SA_TELEMETRY_HISTORY');
+            localStorage.removeItem('SA_TELEMETRY_PENDING');
+            renderSaTeleUi();
+        }
+        document.addEventListener('DOMContentLoaded', renderSaTeleUi);
+    </script>
 </body>
 </html>

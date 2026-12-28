@@ -5,12 +5,14 @@
 Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka obsługi (**stacja OD → stacja DO**), wyświetlaniu rozkładu z opóźnieniami LIVE, peronami, kanałami radiowymi, GSM-R, rezerwacjami `[R]` oraz niezawodnym informowaniu o zbliżaniu i wjeździe na stacje.
 **Nie zawiera** żadnych modułów kas biletowych (`offices_*`), wyszukiwania kas ani paneli administratora.
 
-## 2. Architektura baz danych (Firestore — tryb tylko do odczytu z klienta + telemetria)
-1. **`asystent-kas-biletowych` (`db`)**:
-   - `system/db_status` — wersje baz stacji/pociągów, tryb serwisowy, czasy TTL.
-   - `zgloszenia_awarii` — formularz zgłoszenia usterki technicznej aplikacji.
-   - `zgloszenia_radio` — zgłoszenia kanałów radiowych / GSM-R na stacji.
-   - **BRAK** zapisów telemetrii (telemetria AKB została całkowicie odpięta).
+## 2. Architektura baz danych (Firestore)
+0. **`stacja-alert` (`stacjaDb` — własny, dedykowany projekt Firebase Stacja Alert)**:
+   - `system/config` — własna konfiguracja Stacja Alert (`maintenanceMode`, `maintenanceMessage`, `disableTelemetry`, `announcements`), tylko odczyt `get`.
+   - `system/telemetry/clients/{clientId}` — własna telemetria techniczna Stacja Alert (`sa_*`, rolling 25-elementowa historia, zero PII), tylko zapis z walidacją w `firestore.rules`.
+   - `zgloszenia_awarii/{reportId}` — własne zgłoszenia awarii aplikacji Stacja Alert (tylko `create`, dane kontaktowe chronione przed odczytem).
+1. **`asystent-kas-biletowych` (`db` — wyłącznie odczyt metadanych synchronizacji)**:
+   - `system/db_status` — znaczniki świeżości baz stacji/pociągów i TTL (z wyłączeniem AKB `maintenanceMode`, `minAppVersion` i ogłoszeń kas).
+   - `zgloszenia_aktualizacji` — zgłoszenia kanałów radiowych / GSM-R na stacji.
 2. **`akb-data` (`publicDb`)**:
    - **Wyłącznie `public_data/stations_dict`** — współrzędne GPS stacji, kanały radiowe (`kanaly_radiowe`, `kanal_glowny`, `gsm_r`), `zakladIc`, `zakladBorders`, `zakladBorderOverrides`, kraje.
    - **BRAK** jakichkolwiek zapytań do `offices_*`.
@@ -40,7 +42,7 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
   - **APK:** pobiera `StacjaAlert-vX.Y.Z-bN.apk`, sprawdza `canRequestPackageInstalls()` i otwiera instalator przez `FileProvider`.
 
 ## 4. Warstwa webowa (`web/`)
-- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.3"`, `APP_BUILD="4"`, `NATIVE_VERSION_CODE=2`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
+- `web/env.js`: `APP_NAME="Stacja Alert"`, `APP_VERSION="v1.0.4"`, `APP_BUILD="5"`, `NATIVE_VERSION_CODE=2`, `GITHUB_REPO="piotrrgw/Stacja-Alert"`.
 - `web/index.html` + `web/js/index.js` + `web/css/index.css`:
   - Ekran startowy **Konfiguracja obsługi (`#dutySetupPanel`)** gdy brak aktywnej obsługi w `SA_ACTIVE_DUTY_V1`.
   - Bezpośredni widok trasy + `#activeDutyBanner` (odcinek `OD → DO`, przełącznik pełnej trasy, przycisk zakończenia) gdy obsługa jest aktywna.

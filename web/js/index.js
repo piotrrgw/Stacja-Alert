@@ -6,7 +6,7 @@ window.hideGlobalProgress = function() {
     const el = document.getElementById('global-progress-bar');
     if (el) el.style.display = 'none';
 };
-import { auth, db, trainsDb, publicDb } from '../firebase-config.js';
+import { stacjaDb, auth, db, trainsDb, publicDb } from '../firebase-config.js';
 import { formatFirebaseError } from './firebase_errors.js';
 import './native_bridge.js';
 import './app_updater.js';
@@ -26,7 +26,7 @@ import {
     scalZduplikowaneStacjeLive,
     stacjaMaKomunikatOdwolania
 } from './delays.js';
-import { collection, getDocs, addDoc, getDoc, doc, setDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, getDocs, addDoc, getDoc, doc, setDoc, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // GLOBALNY MOTYW DLA KLIENTA (ZGODNY Z SYSTEMEM LUB DOMYŚLNIE CIEMNY)
 const themeToggle = document.getElementById('theme-toggle');
@@ -2429,20 +2429,147 @@ function hasValidUserSection() {
     return Boolean(current && DK_SECTIONS.includes(current));
 }
 
-// Telemetria AKB została całkowicie odpięta — Stacja Alert jest niezależnym projektem i nie wysyła logów telemetrycznych.
+// =============================================================================
+// WŁASNA TELEMETRIA TECHNICZNA STACJA ALERT (projekt Firebase: stacja-alert)
+// Całkowicie niezależna od AKB — zapisuje wyłącznie do stacjaDb -> system/telemetry/clients/{clientId}
+// =============================================================================
 window._isTelemetrySending = false;
 window._telemetryRetryTimer = null;
 window._pendingTelemetryAcceptedTrigger = false;
 window._appBooted = false;
 
 try {
+    // Wyczyść stare klucze po telemetrii AKB
     localStorage.removeItem('AKB_TELEMETRY_QUEUE');
     localStorage.removeItem('AKB_TELEMETRY_CONSENT');
     localStorage.removeItem('AKB_CLIENT_ID');
 } catch (e) {}
 
-window.flushTelemetryQueue = async function() {};
-window.sendTelemetry = async function() {};
+window.getStacjaClientId = function() {
+    let cid = '';
+    try { cid = localStorage.getItem('SA_CLIENT_ID') || ''; } catch (e) {}
+    if (!/^sa_[a-zA-Z0-9_-]{8,56}$/.test(cid)) {
+        const rand = Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8);
+        const ts = Date.now().toString(36);
+        cid = ('sa_' + rand + '_' + ts).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+        try { localStorage.setItem('SA_CLIENT_ID', cid); } catch (e) {}
+    }
+    return cid;
+};
+
+window.isStacjaTelemetryEnabled = function() {
+    try {
+        if (localStorage.getItem('SA_TELEMETRY_DISABLED') === 'true') return false;
+        if (localStorage.getItem('SA_CFG_TELEMETRY_DISABLED') === 'true') return false;
+    } catch (e) {}
+    return true;
+};
+
+window.flushTelemetryQueue = async function() {
+    if (!window.isStacjaTelemetryEnabled()) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    let pending = [];
+    try { pending = JSON.parse(localStorage.getItem('SA_TELEMETRY_PENDING') || '[]'); } catch (e) {}
+    if (Array.isArray(pending) && pending.length > 0) {
+        return window.sendTelemetry('queue_retry_flush');
+    }
+};
+
+window.sendTelemetry = async function(triggerSource) {
+    if (!window.isStacjaTelemetryEnabled()) return;
+    const clientId = window.getStacjaClientId();
+    const native = window.StacjaNative || window.AkbNative;
+    const platform = (native && native.isNative) ? 'android' : 'web';
+
+    let network = 'Nieznana';
+    if (navigator.connection) {
+        const type = navigator.connection.type;
+        const effType = navigator.connection.effectiveType;
+        if (type === 'wifi') {
+            network = 'WiFi';
+        } else if (type === 'cellular' || effType) {
+            network = 'Komórkowa (' + (effType ? String(effType).toUpperCase() : 'Brak danych') + ')';
+        }
+    }
+
+    const lastStationsSync = localStorage.getItem('STATIONS_SYNC_TIMESTAMP');
+    const lastTrainsSync = localStorage.getItem('TRAINS_SYNC_TIMESTAMP');
+    const userSection = String(localStorage.getItem('AKB_USER_SECTION') || 'Nie wybrano').slice(0, 80);
+    const nowStr = new Date().toLocaleString('pl-PL').slice(0, 64);
+    const stationsStr = (lastStationsSync ? new Date(parseInt(lastStationsSync, 10)).toLocaleString('pl-PL') : 'Brak').slice(0, 64);
+    const trainsStr = (lastTrainsSync ? new Date(parseInt(lastTrainsSync, 10)).toLocaleString('pl-PL') : 'Brak').slice(0, 64);
+    const trigStr = String(triggerSource || 'app_open').slice(0, 64);
+    const appVerStr = String(window.APP_VERSION || 'v1.0.4').slice(0, 32);
+    const appBuildInt = Math.max(1, parseInt(window.APP_BUILD || '1', 10) || 1);
+    const nativeCodeInt = Math.max(1, parseInt(window.NATIVE_VERSION_CODE || '1', 10) || 1);
+    const themeVal = (document.documentElement.getAttribute('data-theme') === 'light') ? 'light' : 'dark';
+    const uaStr = String(navigator.userAgent || 'unknown').slice(0, 350);
+    const scrStr = String((window.screen ? (window.screen.width + 'x' + window.screen.height) : 'unknown')).slice(0, 32);
+
+    const historyEntry = {
+        id: Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        time: nowStr,
+        trigger: trigStr,
+        version: appVerStr,
+        build: appBuildInt,
+        network: network.slice(0, 64),
+        stationsSync: stationsStr,
+        trainsSync: trainsStr
+    };
+
+    let recentHistory = [];
+    try { recentHistory = JSON.parse(localStorage.getItem('SA_TELEMETRY_HISTORY') || '[]'); } catch (e) {}
+    if (!Array.isArray(recentHistory)) recentHistory = [];
+    if (trigStr !== 'queue_retry_flush') {
+        recentHistory.push(historyEntry);
+        if (recentHistory.length > 25) recentHistory = recentHistory.slice(-25);
+        try { localStorage.setItem('SA_TELEMETRY_HISTORY', JSON.stringify(recentHistory)); } catch (e) {}
+        try { localStorage.setItem('SA_TELEMETRY_PENDING', JSON.stringify([historyEntry])); } catch (e) {}
+    }
+
+    if (window._isTelemetrySending || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        return;
+    }
+
+    window._isTelemetrySending = true;
+    try {
+        const payloadToSend = {
+            clientId: clientId,
+            appName: 'Stacja Alert',
+            appVersion: appVerStr,
+            appBuild: appBuildInt,
+            nativeVersionCode: nativeCodeInt,
+            platform: platform,
+            userSection: userSection,
+            userAgent: uaStr,
+            screenSize: scrStr,
+            networkType: network.slice(0, 64),
+            theme: themeVal,
+            lastSyncStations: stationsStr,
+            lastSyncTrains: trainsStr,
+            lastUpdateTrigger: trigStr,
+            lastSeen: nowStr,
+            lastSeenAt: serverTimestamp(),
+            history: recentHistory.slice(-25)
+        };
+        await setDoc(doc(stacjaDb, 'system', 'telemetry', 'clients', clientId), payloadToSend);
+        try { localStorage.removeItem('SA_TELEMETRY_PENDING'); } catch (e) {}
+        if (window._telemetryRetryTimer) {
+            clearTimeout(window._telemetryRetryTimer);
+            window._telemetryRetryTimer = null;
+        }
+    } catch (e) {
+        console.warn('[StacjaAlert Telemetry] Błąd wysyłki (ponowię przy kolejnym zdarzeniu):', e);
+        if (!window._telemetryRetryTimer) {
+            window._telemetryRetryTimer = setTimeout(() => {
+                window._telemetryRetryTimer = null;
+                window.flushTelemetryQueue();
+            }, 30000);
+        }
+    } finally {
+        window._isTelemetrySending = false;
+    }
+};
 
 window.addEventListener('online', () => {
     const netMsg = document.getElementById('networkStatus');
@@ -2657,13 +2784,38 @@ window.renderSystemAndBirthdayAnnouncements = function(data) {
         window._partyTimerInterval = null;
     }
 
-    // W Stacja Alert nie wyświetlamy ogłoszeń dotyczących kas biletowych z bazy AKB.
+    // Komunikaty systemowe wyłącznie z własnego projektu Stacja Alert (stacja-alert/system/config)
     if (data.disableTrainsIc === true) {
         const alertDiv = document.createElement('div');
         alertDiv.style.cssText = 'padding: 15px; border-radius: 12px; display: flex; align-items: center; gap: 12px; background: rgba(245, 158, 11, 0.15); border: 1px solid var(--warning); color: var(--warning); box-shadow: var(--shadow); line-height: 1.4; font-size: 0.95rem; margin-bottom: 10px;';
         alertDiv.innerHTML = '\x3Cspan class="material-symbols-outlined" style="font-size: 2rem; flex-shrink: 0;"\x3Eengineering\x3C/span\x3E \x3Cdiv\x3ETrwają prace serwisowe bazy rozkładów pociągów. Aplikacja pracuje na pamięci podręcznej.\x3C/div\x3E';
         container.appendChild(alertDiv);
     }
+
+    const saAnns = Array.isArray(data.saAnnouncements) ? data.saAnnouncements : [];
+    const nowSaMs = Date.now();
+    saAnns.forEach(a => {
+        if (!a || a.active === false) return;
+        const startMs = a.startTime ? Number(a.startTime) : 0;
+        const endMs = a.expiryTime ? Number(a.expiryTime) : 0;
+        if (startMs && nowSaMs < startMs) return;
+        if (endMs && nowSaMs > endMs) return;
+        const title = String(a.title || 'Komunikat Stacja Alert').trim();
+        const body = String(a.message || a.body || '').trim();
+        if (!body) return;
+        const level = String(a.type || 'info').toLowerCase();
+        const accent = level === 'danger' ? 'var(--closed)' : (level === 'warning' ? 'var(--warning)' : 'var(--primary)');
+        const iconName = level === 'danger' ? 'error' : (level === 'warning' ? 'warning' : 'campaign');
+        const box = document.createElement('div');
+        box.style.cssText = 'padding: 14px 16px; border-radius: 12px; background: var(--glass-bg); border: 1px solid var(--glass-border); border-left: 4px solid ' + accent + '; box-shadow: var(--shadow); text-align: left;';
+        box.innerHTML =
+            '\x3Cdiv style="display:flex; align-items:center; gap:8px; font-weight:800; color:' + accent + '; margin-bottom:4px; font-size:0.92rem;"\x3E' +
+                '\x3Cspan class="material-symbols-outlined icon-sm"\x3E' + iconName + '\x3C/span\x3E' +
+                '\x3Cspan\x3E' + escapeHTML(title) + '\x3C/span\x3E' +
+            '\x3C/div\x3E' +
+            '\x3Cdiv style="font-size:0.86rem; color:var(--text); line-height:1.45; white-space:pre-line;"\x3E' + escapeHTML(body) + '\x3C/div\x3E';
+        container.appendChild(box);
+    });
     return;
 
     const now = Date.now();
@@ -2964,21 +3116,39 @@ window.checkDbVersion = async function(forceFresh = false) {
                 window._lastDbVersionCheckMs = Date.now();
             }
         }
-        if (data) {
-            
-            if (data.maintenanceMode) {
-                document.body.innerHTML = '\x3Cdiv style="display:flex; flex-direction:column; justify-content:center; align-items:center; height:100vh; text-align:center; padding: 30px; background: var(--bg-gradient); color: var(--text);"\x3E' +
-                    '\x3Cspan class="material-symbols-outlined" style="font-size: 5rem; color: var(--danger); margin-bottom: 20px;"\x3Eengineering\x3C/span\x3E' +
-                    '\x3Ch1 style="color: var(--text-main); margin-bottom: 10px;"\x3EPrzerwa Serwisowa\x3C/h1\x3E' +
-                    '\x3Cp style="color: var(--text-muted); font-size: 1.1rem; line-height: 1.6; max-width: 500px;"\x3E' +
-                        escapeHTML(data.maintenanceMessage || 'Trwają prace konserwacyjne. Aplikacja została tymczasowo zablokowana.') +
-                    '\x3C/p\x3E' +
-                    '\x3Cbutton class="btn-sync" onclick="window.location.reload(true)" style="max-width: 300px; margin-top: 30px;"\x3ESpróbuj ponownie\x3C/button\x3E' +
-                '\x3C/div\x3E';
-                return null;
+        let saCfg = null;
+        try {
+            const saSnap = await getDoc(doc(stacjaDb, 'system', 'config'));
+            if (saSnap.exists()) {
+                saCfg = saSnap.data() || {};
+                localStorage.setItem('SA_CFG_TELEMETRY_DISABLED', saCfg.disableTelemetry === true ? 'true' : 'false');
+                if (Array.isArray(saCfg.announcements)) {
+                    localStorage.setItem('SA_ANNOUNCEMENTS_CACHE', JSON.stringify(saCfg.announcements));
+                }
             }
+        } catch (saErr) {
+            try {
+                const cachedSaAnns = JSON.parse(localStorage.getItem('SA_ANNOUNCEMENTS_CACHE') || '[]');
+                if (Array.isArray(cachedSaAnns)) saCfg = { announcements: cachedSaAnns };
+            } catch (e) {}
+        }
+
+        if (saCfg && saCfg.maintenanceMode === true) {
+            document.body.innerHTML = '\x3Cdiv style="display:flex; flex-direction:column; justify-content:center; align-items:center; height:100vh; text-align:center; padding: 30px; background: var(--bg-gradient); color: var(--text);"\x3E' +
+                '\x3Cspan class="material-symbols-outlined" style="font-size: 5rem; color: var(--danger); margin-bottom: 20px;"\x3Eengineering\x3C/span\x3E' +
+                '\x3Ch1 style="color: var(--text-main); margin-bottom: 10px;"\x3EPrzerwa Serwisowa\x3C/h1\x3E' +
+                '\x3Cp style="color: var(--text-muted); font-size: 1.1rem; line-height: 1.6; max-width: 500px;"\x3E' +
+                    escapeHTML(saCfg.maintenanceMessage || 'Trwają prace konserwacyjne Stacja Alert. Spróbuj ponownie za chwilę.') +
+                '\x3C/p\x3E' +
+                '\x3Cbutton class="btn-sync" onclick="window.location.reload(true)" style="max-width: 300px; margin-top: 30px;"\x3ESpróbuj ponownie\x3C/button\x3E' +
+            '\x3C/div\x3E';
+            return null;
+        }
+
+        if (data) {
+            data.saAnnouncements = (saCfg && Array.isArray(saCfg.announcements)) ? saCfg.announcements : [];
             // Wersjonowanie Stacja Alert jest niezależne od AKB (v4.x) i odbywa się przez GitHub Releases (update-manifest.json).
-            // Pola data.minAppVersion / data.latestAppVersion z system/db_status dotyczą webowego Asystenta Kas Biletowych i są tu pomijane.
+            // Pola data.maintenanceMode / data.minAppVersion / data.latestAppVersion z AKB są pomijane — Stacja Alert korzysta z własnego stacja-alert/system/config.
 
             if (data.kasyTtlMin) localStorage.setItem('AKB_CFG_KASY_MIN', data.kasyTtlMin);
             if (data.kasyTtlMax) localStorage.setItem('AKB_CFG_KASY_MAX', data.kasyTtlMax);
@@ -13002,21 +13172,25 @@ window.submitTroubleReport = async function() {
     btn.innerHTML = '\x3Cspan class="material-symbols-outlined spin"\x3Esync\x3C/span\x3E Wysyłanie...';
     
     try {
-        const name = document.getElementById('tr_name').value;
-        const phone = document.getElementById('tr_phone').value;
-        const desc = document.getElementById('tr_desc').value;
-        
+        const name = String(document.getElementById('tr_name').value || '').trim().slice(0, 100);
+        const phone = String(document.getElementById('tr_phone').value || '').trim().slice(0, 40);
+        const desc = String(document.getElementById('tr_desc').value || '').trim().slice(0, 2000);
+
         const payload = {
+            appName: 'Stacja Alert',
             name: name,
             phone: phone,
             desc: desc,
-            timestamp: Date.now(),
+            version: String(window.APP_VERSION || 'v1.0.4').slice(0, 40),
+            appBuild: String(window.APP_BUILD || '1').slice(0, 20),
+            userSection: String(localStorage.getItem('AKB_USER_SECTION') || 'Nie wybrano').slice(0, 80),
+            userAgent: String(navigator.userAgent || 'unknown').slice(0, 350),
             status: 'Nowe',
-            userAgent: navigator.userAgent,
-            version: window.APP_VERSION || 'Nieznana'
+            timestamp: Date.now(),
+            createdAt: serverTimestamp()
         };
-        
-        await addDoc(collection(db, 'zgloszenia_awarii'), payload);
+
+        await addDoc(collection(stacjaDb, 'zgloszenia_awarii'), payload);
         
         alert('Awaria została zgłoszona! Skontaktujemy się w razie potrzeby.');
         document.getElementById('troubleModal').classList.remove('active');

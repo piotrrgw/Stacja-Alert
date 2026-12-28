@@ -1,0 +1,151 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Stacja Alert (project: stacja-alert)
+// ===============================================================
+//
+// Document: system/config
+//   - maintenanceMode: bool (optional) — global maintenance lock for Stacja Alert
+//   - maintenanceMessage: string (optional) — message displayed during maintenance
+//   - disableTelemetry: bool (optional) — remote kill-switch for Stacja Alert telemetry
+//   - announcements: list (optional) — Stacja Alert operational notices (no PII)
+//   Access: public get only (no list, no client writes; managed via Firebase Console/Admin)
+//
+// Collection: system/telemetry/clients/{clientId}
+//   Document ID: sa_<random> (8-64 chars, matches clientId field)
+//   Fields (strictly validated on create and update, no PII):
+//     - clientId: string (required, immutable, matches path)
+//     - appName: string (required, == 'Stacja Alert')
+//     - appVersion: string (required, 1..32 chars)
+//     - appBuild: int (required, 1..100000)
+//     - nativeVersionCode: int (required, 1..100000)
+//     - platform: string (required, 'android' | 'web')
+//     - userSection: string (required, 1..80 chars)
+//     - userAgent: string (required, 1..350 chars)
+//     - screenSize: string (required, 1..32 chars)
+//     - networkType: string (required, 1..64 chars)
+//     - theme: string (required, 'dark' | 'light')
+//     - lastSyncStations: string (required, 1..64 chars)
+//     - lastSyncTrains: string (required, 1..64 chars)
+//     - lastUpdateTrigger: string (required, 1..64 chars)
+//     - lastSeen: string (required, 1..64 chars)
+//     - lastSeenAt: timestamp (required, == request.time)
+//     - history: list (required, max 60 items)
+//   Access: client create & update only (no client read/list/delete)
+//
+// Collection: zgloszenia_awarii/{reportId}
+//   Fields (strictly validated on create, contains contact PII so read is denied):
+//     - appName: string (required, == 'Stacja Alert')
+//     - name: string (required, 1..100 chars)
+//     - phone: string (required, 3..40 chars)
+//     - desc: string (required, 3..2000 chars)
+//     - version: string (required, 1..40 chars)
+//     - appBuild: string (required, 1..20 chars)
+//     - userSection: string (required, 1..80 chars)
+//     - userAgent: string (required, 1..350 chars)
+//     - status: string (required, == 'Nowe')
+//     - timestamp: int (required, > 0)
+//     - createdAt: timestamp (required, == request.time)
+//   Access: client create only (no client read/update/delete)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function validStr(field, minLen, maxLen) {
+      return request.resource.data[field] is string
+        && request.resource.data[field].size() >= minLen
+        && request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidTelemetryClient(clientId) {
+      let allowed = [
+        'clientId', 'appName', 'appVersion', 'appBuild', 'nativeVersionCode',
+        'platform', 'userSection', 'userAgent', 'screenSize', 'networkType',
+        'theme', 'lastSyncStations', 'lastSyncTrains', 'lastUpdateTrigger',
+        'lastSeen', 'lastSeenAt', 'history'
+      ];
+      return hasOnlyAllowedFields(allowed)
+        && hasRequiredFields(allowed)
+        && clientId is string
+        && clientId.matches('^sa_[a-zA-Z0-9_-]{8,56}$')
+        && request.resource.data.clientId == clientId
+        && request.resource.data.appName == 'Stacja Alert'
+        && validStr('appVersion', 1, 32)
+        && request.resource.data.appBuild is int
+        && request.resource.data.appBuild >= 1
+        && request.resource.data.appBuild <= 100000
+        && request.resource.data.nativeVersionCode is int
+        && request.resource.data.nativeVersionCode >= 1
+        && request.resource.data.nativeVersionCode <= 100000
+        && request.resource.data.platform in ['android', 'web']
+        && validStr('userSection', 1, 80)
+        && validStr('userAgent', 1, 350)
+        && validStr('screenSize', 1, 32)
+        && validStr('networkType', 1, 64)
+        && request.resource.data.theme in ['dark', 'light']
+        && validStr('lastSyncStations', 1, 64)
+        && validStr('lastSyncTrains', 1, 64)
+        && validStr('lastUpdateTrigger', 1, 64)
+        && validStr('lastSeen', 1, 64)
+        && request.resource.data.lastSeenAt == request.time
+        && request.resource.data.history is list
+        && request.resource.data.history.size() <= 60;
+    }
+
+    function isValidTroubleReport() {
+      let allowed = [
+        'appName', 'name', 'phone', 'desc', 'version', 'appBuild',
+        'userSection', 'userAgent', 'status', 'timestamp', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(allowed)
+        && hasRequiredFields(allowed)
+        && request.resource.data.appName == 'Stacja Alert'
+        && validStr('name', 1, 100)
+        && validStr('phone', 3, 40)
+        && validStr('desc', 3, 2000)
+        && validStr('version', 1, 40)
+        && validStr('appBuild', 1, 20)
+        && validStr('userSection', 1, 80)
+        && validStr('userAgent', 1, 350)
+        && request.resource.data.status == 'Nowe'
+        && request.resource.data.timestamp is int
+        && request.resource.data.timestamp > 0
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // 1. Konfiguracja i komunikaty operacyjne Stacja Alert (tylko pojedynczy odczyt get)
+    match /system/config {
+      allow get: if true;
+      allow list, create, update, delete: if false;
+    }
+
+    // 2. Własna telemetria techniczna Stacja Alert (tylko zapis z walidacją; zero odczytu/usuwania z klienta)
+    match /system/telemetry/clients/{clientId} {
+      allow read, delete: if false;
+      allow create: if isValidTelemetryClient(clientId);
+      allow update: if isValidTelemetryClient(clientId)
+        && request.resource.data.clientId == resource.data.clientId;
+    }
+
+    // 3. Zgłoszenia awarii aplikacji Stacja Alert (tylko create; dane kontaktowe chronione przed odczytem)
+    match /zgloszenia_awarii/{reportId} {
+      allow create: if isValidTroubleReport();
+      allow read, update, delete: if false;
+    }
+
+    // Domyślna blokada wszystkich pozostałych ścieżek
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
