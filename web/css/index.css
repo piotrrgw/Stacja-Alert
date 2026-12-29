@@ -39,36 +39,38 @@
 
 [data-theme="dark"] {
     color-scheme: dark;
-    /* BAZA - DARK MODE */
-    --primary: #3b82f6; 
-    --primary-text: #ffffff; 
-    --bg-gradient: #0f172a; 
-    --glass-bg: #1e293b; 
-    --glass-border: #334155;
-    --text: #f8fafc; 
+    /* BAZA - DARK MODE (Midnight Glass + Sky/Emerald — spójny z hosting/index.html) */
+    --primary: #38bdf8;
+    --primary-strong: #0ea5e9;
+    --primary-text: #ffffff;
+    --bg-gradient: radial-gradient(ellipse 90% 55% at 50% -10%, rgba(56, 189, 248, 0.16), transparent 65%), radial-gradient(ellipse 70% 45% at 88% 12%, rgba(16, 185, 129, 0.12), transparent 60%), #070d1a;
+    --glass-bg: rgba(20, 30, 50, 0.84);
+    --glass-border: rgba(148, 163, 184, 0.18);
+    --text: #f8fafc;
+    --text-main: #f8fafc;
     --text-muted: #94a3b8;
-    --input-bg: #0f172a; 
-    --input-border: #475569;
-    --toggle-bg: #0f172a; 
-    --table-border: #334155;
-    --card-header-bg: rgba(0, 0, 0, 0.2);
-    --sticky-th-bg: #182234;
-    
+    --input-bg: rgba(9, 15, 28, 0.78);
+    --input-border: rgba(148, 163, 184, 0.24);
+    --toggle-bg: rgba(9, 15, 28, 0.78);
+    --table-border: rgba(148, 163, 184, 0.14);
+    --card-header-bg: rgba(7, 13, 26, 0.45);
+    --sticky-th-bg: rgba(11, 18, 36, 0.96);
+
     /* STATUSY - DARK MODE */
-    --open: #22c55e; 
-    --open-bg-subtle: rgba(34, 197, 94, 0.15);
-    --closed: #f43f5e; 
-    --closed-bg-subtle: rgba(244, 63, 94, 0.15);
-    --break: #f59e0b; 
-    --break-bg-subtle: rgba(245, 158, 11, 0.15);
-    --break-text: #0f172a; 
-    
+    --open: #10b981;
+    --open-bg-subtle: rgba(16, 185, 129, 0.16);
+    --closed: #f43f5e;
+    --closed-bg-subtle: rgba(244, 63, 94, 0.16);
+    --break: #f59e0b;
+    --break-bg-subtle: rgba(245, 158, 11, 0.16);
+    --break-text: #070d1a;
+
     --secondary: #94a3b8;
     --nodata: #475569;
     --holiday: #a78bfa;
-    --primary-bg-subtle: rgba(59, 130, 246, 0.15);
+    --primary-bg-subtle: rgba(56, 189, 248, 0.16);
 
-    --shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.2);
+    --shadow: 0 18px 42px -12px rgba(2, 6, 23, 0.65), 0 4px 12px -2px rgba(2, 6, 23, 0.35);
 }
 
 /* Ikony Material Symbols Outlined (ładowane z Google Fonts CDN i trwale cachowane offline przez Service Worker) */
@@ -5783,4 +5785,128 @@ html[data-mourning="true"] .pwa-sheet-primary-btn {
 }
 .train-route-table[data-show-full-route="true"] tr.duty-outside-row {
     opacity: 0.48;
+}
+
+/* ==========================================================================
+   MOTYW MIDNIGHT GLASS + SKY/EMERALD (spójny ze stroną stacja-alert.web.app)
+   Aktywny w trybie ciemnym poza trybem żałobnym — zachowuje Light Mode i 4 scenerie.
+   ========================================================================== */
+html[data-theme="dark"]:not([data-mourning="true"]) body {
+    background-color: #070d1a;
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .glass-panel,
+html[data-theme="dark"]:not([data-mourning="true"]) .glass-modal,
+html[data-theme="dark"]:not([data-mourning="true"]) .history-card {
+    background-color: rgba(20, 30, 50, 0.84);
+    background-image: linear-gradient(90deg, rgba(56, 189, 248, 0.72), rgba(16, 185, 129, 0.72));
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+    background-position: top center;
+    border-color: rgba(148, 163, 184, 0.18);
+    border-radius: 18px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .date-bar {
+    background: rgba(15, 23, 42, 0.78);
+    border-color: rgba(148, 163, 184, 0.18);
+    border-radius: 14px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .burger-btn {
+    background: rgba(20, 30, 50, 0.82);
+    border-color: rgba(148, 163, 184, 0.22);
+    border-radius: 12px;
+    color: #38bdf8;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+html[data-theme="dark"]:not([data-mourning="true"]) .burger-btn:hover {
+    border-color: rgba(56, 189, 248, 0.55);
+    background: rgba(30, 41, 66, 0.92);
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .menu-content {
+    background: rgba(11, 18, 36, 0.96);
+    border-right-color: rgba(148, 163, 184, 0.18);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .toggle-btn.active,
+html[data-theme="dark"]:not([data-mourning="true"]) .menu-seg-btn.active,
+html[data-theme="dark"]:not([data-mourning="true"]) .btn-sync,
+html[data-theme="dark"]:not([data-mourning="true"]) .menu-btn-primary,
+html[data-theme="dark"]:not([data-mourning="true"]) .perm-row-btn.is-action {
+    background: linear-gradient(135deg, #0ea5e9, #0284c7);
+    color: #ffffff;
+    box-shadow: 0 6px 18px -4px rgba(14, 165, 233, 0.45);
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .duty-range-box {
+    background: linear-gradient(155deg, rgba(56, 189, 248, 0.10), rgba(16, 185, 129, 0.08));
+    border-color: rgba(56, 189, 248, 0.34);
+    border-radius: 16px;
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .btn-start-duty {
+    background: linear-gradient(135deg, #10b981, #059669);
+    box-shadow: 0 10px 26px -6px rgba(16, 185, 129, 0.52);
+    border-radius: 14px;
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .active-duty-banner {
+    background-color: rgba(14, 24, 42, 0.88);
+    background-image: linear-gradient(90deg, #38bdf8, #10b981);
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+    background-position: top center;
+    border-color: rgba(56, 189, 248, 0.28);
+    border-left: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 18px;
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .active-duty-hybrid-pill {
+    background: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.42);
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.18);
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .perm-readiness-banner {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.42);
+    border-radius: 16px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .station-platform-tag {
+    background: rgba(30, 41, 59, 0.92);
+    border-color: rgba(148, 163, 184, 0.28);
+    color: #e2e8f0;
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .duty-action-btn.is-secondary {
+    background: rgba(15, 23, 42, 0.72);
+    border-color: rgba(148, 163, 184, 0.24);
+    border-radius: 12px;
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) .duty-action-btn.is-danger {
+    background: rgba(244, 63, 94, 0.15);
+    color: #fda4af;
+    border-color: rgba(244, 63, 94, 0.42);
+    border-radius: 12px;
+}
+
+html[data-theme="dark"]:not([data-mourning="true"]) select,
+html[data-theme="dark"]:not([data-mourning="true"]) input,
+html[data-theme="dark"]:not([data-mourning="true"]) textarea,
+html[data-theme="dark"]:not([data-mourning="true"]) .duty-station-select {
+    border-radius: 12px;
 }

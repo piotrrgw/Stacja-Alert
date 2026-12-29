@@ -251,7 +251,7 @@ export async function syncStatusBarTheme(theme) {
         if (statusBar) {
             if (typeof statusBar.setOverlaysWebView === 'function') await statusBar.setOverlaysWebView({ overlay: false });
             if (typeof statusBar.setStyle === 'function') await statusBar.setStyle({ style: barStyle });
-            if (typeof statusBar.setBackgroundColor === 'function') await statusBar.setBackgroundColor({ color: isLight ? '#f4f6f9' : '#0b1120' });
+            if (typeof statusBar.setBackgroundColor === 'function') await statusBar.setBackgroundColor({ color: isLight ? '#f4f6f9' : '#070d1a' });
         }
     } catch (err) {}
 }

@@ -12483,7 +12483,30 @@ window.locateTrainByGPS = async (silent = false) => {
                     stLng = stObj.lng;
                 }
                 if (typeof stLat === 'number' && typeof stLng === 'number' && !isNaN(stLat) && !isNaN(stLng)) {
-                    nativeStops.push({ name: stName, lat: stLat, lng: stLng });
+                    const platEl = row.querySelector('.station-platform-tag');
+                    const platRaw = platEl ? String(platEl.textContent || '').trim() : '';
+                    const radioEl = row.querySelector('.station-radio-tag');
+                    let radioRaw = radioEl ? String(radioEl.textContent || '').replace(/[()]/g, '').trim() : '';
+                    if (!radioRaw && stObj) {
+                        radioRaw = String(stObj.kanal_glowny || stObj.kanaly_radiowe || stObj.radio || '').split(',')[0].trim();
+                    }
+                    const gsmREl = row.querySelector('.station-gsmr-tag');
+                    const hasGsmR = Boolean(gsmREl || (stObj && (stObj.gsm_r === 1 || stObj.gsm_r === '1' || stObj.gsm_r === true)));
+                    const planTimeStr = String(row.getAttribute('data-plan-arr') || row.getAttribute('data-plan-dep') || '').trim();
+                    const delayArrEl = row.querySelector('.st-live-delay-arr');
+                    const delayDepEl = row.querySelector('.st-live-delay-dep');
+                    let delayRaw = String((delayArrEl && delayArrEl.textContent) || (delayDepEl && delayDepEl.textContent) || '').trim();
+                    if (delayRaw && delayRaw.length > 10) delayRaw = delayRaw.slice(0, 10);
+                    nativeStops.push({
+                        name: stName,
+                        lat: stLat,
+                        lng: stLng,
+                        platform: platRaw,
+                        radio: radioRaw,
+                        gsmR: hasGsmR,
+                        planTime: planTimeStr,
+                        delay: delayRaw
+                    });
                 }
             }
 

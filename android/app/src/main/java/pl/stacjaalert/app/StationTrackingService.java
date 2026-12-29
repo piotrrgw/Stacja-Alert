@@ -23,6 +23,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.view.View;
+import android.widget.RemoteViews;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import java.io.BufferedReader;
@@ -353,11 +355,39 @@ public class StationTrackingService extends Service {
         final String name;
         final double lat;
         final double lng;
+        final String platform;
+        final String radio;
+        final boolean gsmR;
+        final String planTime;
+        final String delay;
 
-        StopPoint(String name, double lat, double lng) {
+        StopPoint(String name, double lat, double lng, String platform, String radio, boolean gsmR, String planTime, String delay) {
             this.name = name;
             this.lat = lat;
             this.lng = lng;
+            this.platform = platform != null ? platform : "";
+            this.radio = radio != null ? radio : "";
+            this.gsmR = gsmR;
+            this.planTime = planTime != null ? planTime : "";
+            this.delay = delay != null ? delay : "";
+        }
+    }
+
+    private static class NotifVisualState {
+        final String mode; // "normal", "approach", "arrival"
+        final String kicker;
+        final String stationName;
+        final String subtitle;
+        final int upcomingStartIdx;
+        final String badgeText;
+
+        NotifVisualState(String mode, String kicker, String stationName, String subtitle, int upcomingStartIdx, String badgeText) {
+            this.mode = mode;
+            this.kicker = kicker;
+            this.stationName = stationName;
+            this.subtitle = subtitle;
+            this.upcomingStartIdx = upcomingStartIdx;
+            this.badgeText = badgeText;
         }
     }
 
@@ -654,7 +684,12 @@ public class StationTrackingService extends Service {
         // wywołaniem startForeground() w onStartCommand — nawet przy aktualizacji tej samej obsługi (sameDuty).
         Notification fgNotif = (sameDuty && lastTrackingNotification != null)
             ? lastTrackingNotification
-            : buildTrackingNotification(buildTrackingTitle(""), buildDefaultStatusText(), buildDefaultStatusText());
+            : buildTrackingNotification(
+                buildTrackingTitle(""),
+                buildDefaultStatusText(),
+                buildDefaultStatusText(),
+                buildDefaultVisualState()
+            );
         if (!startForegroundSafely(fgNotif)) {
             stopTrackingAndSelf(true);
             return START_NOT_STICKY;
@@ -986,8 +1021,13 @@ public class StationTrackingService extends Service {
                 String name = obj.optString("name", "").trim();
                 double lat = obj.optDouble("lat", Double.NaN);
                 double lng = obj.optDouble("lng", Double.NaN);
+                String platform = obj.optString("platform", "").trim();
+                String radio = obj.optString("radio", "").trim();
+                boolean gsmR = obj.optBoolean("gsmR", false);
+                String planTime = obj.optString("planTime", "").trim();
+                String delay = obj.optString("delay", "").trim();
                 if (!name.isEmpty() && !Double.isNaN(lat) && !Double.isNaN(lng)) {
-                    stops.add(new StopPoint(name, lat, lng));
+                    stops.add(new StopPoint(name, lat, lng, platform, radio, gsmR, planTime, delay));
                 }
             }
         } catch (Exception ignored) {}
@@ -1068,7 +1108,7 @@ public class StationTrackingService extends Service {
 
         if (stops.isEmpty()) {
             String msg = "Aktywny GPS w tle" + (alertsEnabled ? " • Alarm WŁ." : "");
-            updateTrackingNotification(title, msg, msg, "empty");
+            updateTrackingNotification(title, msg, msg, "empty", buildDefaultVisualState());
             saveLastFix(userLat, userLng);
             return;
         }
@@ -1159,6 +1199,12 @@ public class StationTrackingService extends Service {
 
             String shortText;
             String bigText;
+            boolean inArrivalRing = (minDist <= STATION_ARRIVAL_KM && !isOriginDepartureStop);
+            int metersNow = Math.max(0, (int) Math.round(minDist * 1000.0));
+            String kickerAtStation = inArrivalRing
+                ? "WJAZD NA STACJĘ • GONG 500 M"
+                : (atDutyEnd ? "STACJA KOŃCOWA OBSŁUGI" : "POSTÓJ NA STACJI");
+            String subAtStation;
             if (closestIdx + 1 < stops.size()) {
                 StopPoint nextStop = stops.get(closestIdx + 1);
                 double nextDist = dists[closestIdx + 1];
@@ -1172,11 +1218,29 @@ public class StationTrackingService extends Service {
                     "Na stacji: %s (%.1f km)\nNastępna stacja: %s (%.1f km)",
                     st.name, minDist, nextStop.name, nextDist
                 );
+                subAtStation = String.format(
+                    plLocale,
+                    "W obrębie stacji (~%d m) • Następna: %s",
+                    metersNow, nextStop.name
+                );
             } else {
                 shortText = String.format(plLocale, "Stacja końcowa obsługi: %s (%.1f km)", st.name, minDist);
                 bigText = shortText;
+                subAtStation = String.format(
+                    plLocale,
+                    "Stacja końcowa (~%d m) • Obsługa zakończy się automatycznie",
+                    metersNow
+                );
             }
-            updateTrackingNotification(title, shortText, bigText, "st:" + closestIdx);
+            NotifVisualState atStationVisual = new NotifVisualState(
+                inArrivalRing ? "arrival" : "normal",
+                kickerAtStation,
+                st.name,
+                subAtStation,
+                closestIdx,
+                inArrivalRing ? "500 M" : "GPS + PLK"
+            );
+            updateTrackingNotification(title, shortText, bigText, (inArrivalRing ? "arr:" : "st:") + closestIdx, atStationVisual);
             evaluateHybridDutyCompletion(distToDutyEnd, speedKmh);
             saveLastFix(userLat, userLng);
             return;
@@ -1258,7 +1322,11 @@ public class StationTrackingService extends Service {
         double segEndDist = dists[bestSegIdx + 1];
         boolean nextIsEnd = isDutyEndStop(segEnd);
 
-        // 5. Aktualizacja powiadomienia na pasku i ekranie blokady
+        // 5. Oblicz próg zbliżania i zaktualizuj bogate powiadomienie na pasku oraz ekranie blokady
+        double distBetween = distanceKm(segStart.lat, segStart.lng, segEnd.lat, segEnd.lng);
+        double approachThresholdKm = Math.min(5.0, distBetween * 0.5);
+        boolean inApproachZone = (segEndDist <= approachThresholdKm && segEndDist > STATION_PROXIMITY_KM);
+
         String nextPrefix = nextIsEnd ? "Koniec obsługi: " : "Następna stacja: ";
         String shortText = String.format(
             plLocale,
@@ -1270,13 +1338,24 @@ public class StationTrackingService extends Service {
             "Odjechałeś ze stacji: %s (%.1f km)\n%s%s (%.1f km)",
             segStart.name, segStartDist, nextPrefix, segEnd.name, segEndDist
         );
-        updateTrackingNotification(title, shortText, bigText, "seg:" + bestSegIdx);
+        String segKicker = inApproachZone
+            ? (ttsEnabled ? "ALARM ZBLIŻANIA • 3× GONG + TTS" : "ALARM ZBLIŻANIA • 3× GONG")
+            : ((nextIsEnd ? "STACJA KOŃCOWA" : "NASTĘPNA STACJA") + (speedSuffix.isEmpty() ? "" : speedSuffix));
+        String segSub = inApproachZone
+            ? String.format(plLocale, "Pozostało ~%.1f km • Wygłoś komunikat pożegnalny", segEndDist)
+            : String.format(plLocale, "Pozostało ~%.1f km • Odjechałeś: %s", segEndDist, segStart.name);
+        NotifVisualState segVisual = new NotifVisualState(
+            inApproachZone ? "approach" : "normal",
+            segKicker,
+            segEnd.name,
+            segSub,
+            bestSegIdx + 1,
+            inApproachZone ? "ALARM 5 KM" : "GPS + PLK"
+        );
+        updateTrackingNotification(title, shortText, bigText, (inApproachZone ? "app:" : "seg:") + bestSegIdx, segVisual);
 
         // 6. Alarm zbliżania: 3x ding-dong + lektor TTS (tylko na zbliżaniu!)
-        double distBetween = distanceKm(segStart.lat, segStart.lng, segEnd.lat, segEnd.lng);
-        double approachThresholdKm = Math.min(5.0, distBetween * 0.5);
-
-        if (alertsEnabled && segEndDist <= approachThresholdKm && segEndDist > STATION_PROXIMITY_KM) {
+        if (alertsEnabled && inApproachZone) {
             String alertKey = trainKey + "_" + segEnd.name.toUpperCase(Locale.ROOT).trim();
             if (!alertedStations.contains(alertKey)) {
                 alertedStations.add(alertKey);
@@ -1645,15 +1724,93 @@ public class StationTrackingService extends Service {
         return PendingIntent.getService(this, 2002, stopIntent, flags);
     }
 
-    private Notification buildTrackingNotification(String title, String shortText, String bigText) {
-        lastNotifSignature = title + "|" + bigText;
+    private NotifVisualState buildDefaultVisualState() {
+        String firstStation = !stops.isEmpty() ? stops.get(0).name : "Ustalanie pozycji GPS...";
+        String sub = (!fromStation.isEmpty() && !toStation.isEmpty())
+            ? ("Odcinek: " + fromStation + " → " + toStation)
+            : "Śledzenie GPS aktywne w tle";
+        return new NotifVisualState(
+            "normal",
+            "AKTYWNA OBSŁUGA • GPS LIVE",
+            firstStation,
+            sub,
+            0,
+            "GPS + PLK"
+        );
+    }
+
+    private void bindNotificationStationRow(
+        RemoteViews rv,
+        int rowId,
+        int nameId,
+        int doId,
+        int platId,
+        int radioId,
+        int gsmrId,
+        int delayId,
+        int timeId,
+        StopPoint sp,
+        boolean isPrimaryRow
+    ) {
+        if (sp == null) {
+            rv.setViewVisibility(rowId, View.GONE);
+            return;
+        }
+        rv.setViewVisibility(rowId, View.VISIBLE);
+        rv.setInt(rowId, "setBackgroundResource", isPrimaryRow ? R.drawable.notif_row_active_bg : R.drawable.notif_row_bg);
+        rv.setTextViewText(nameId, sp.name);
+
+        boolean isEnd = isDutyEndStop(sp);
+        rv.setViewVisibility(doId, isEnd ? View.VISIBLE : View.GONE);
+
+        if (!sp.platform.isEmpty()) {
+            String pLabel = sp.platform.startsWith("Peron") || sp.platform.startsWith("BUS") || sp.platform.startsWith("tor")
+                ? sp.platform
+                : ("Peron " + sp.platform);
+            rv.setTextViewText(platId, pLabel);
+            rv.setViewVisibility(platId, View.VISIBLE);
+        } else {
+            rv.setViewVisibility(platId, View.GONE);
+        }
+
+        if (!sp.radio.isEmpty()) {
+            rv.setTextViewText(radioId, sp.radio);
+            rv.setViewVisibility(radioId, View.VISIBLE);
+        } else {
+            rv.setViewVisibility(radioId, View.GONE);
+        }
+
+        rv.setViewVisibility(gsmrId, sp.gsmR ? View.VISIBLE : View.GONE);
+
+        if (!sp.delay.isEmpty() && !"0m".equals(sp.delay) && !"+0m".equals(sp.delay)) {
+            rv.setTextViewText(delayId, sp.delay);
+            rv.setViewVisibility(delayId, View.VISIBLE);
+        } else {
+            rv.setViewVisibility(delayId, View.GONE);
+        }
+
+        if (!sp.planTime.isEmpty()) {
+            rv.setTextViewText(timeId, sp.planTime);
+            rv.setViewVisibility(timeId, View.VISIBLE);
+        } else {
+            rv.setViewVisibility(timeId, View.GONE);
+        }
+    }
+
+    private Notification buildTrackingNotification(String title, String shortText, String bigText, NotifVisualState visual) {
+        NotifVisualState vs = visual != null ? visual : buildDefaultVisualState();
+        lastNotifSignature = title + "|" + bigText + "|" + vs.mode + "|" + vs.upcomingStartIdx;
         lastNotifUpdateMs = System.currentTimeMillis();
-        Notification built = new NotificationCompat.Builder(this, CHANNEL_TRACKING_ID)
+
+        int accentColor = "arrival".equals(vs.mode)
+            ? Color.parseColor("#10b981")
+            : Color.parseColor("#38bdf8");
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_TRACKING_ID)
             .setSmallIcon(R.drawable.ic_stat_akb)
-            .setColor(Color.parseColor("#38bdf8"))
+            .setColor(accentColor)
             .setContentTitle(title)
             .setContentText(shortText)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -1662,15 +1819,78 @@ public class StationTrackingService extends Service {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(createOpenAppPendingIntent(this))
-            .addAction(0, "Zatrzymaj", createStopTrackingPendingIntent())
-            .build();
+            .addAction(0, "Zatrzymaj", createStopTrackingPendingIntent());
+
+        try {
+            String pkg = getPackageName();
+            boolean isApproach = "approach".equals(vs.mode);
+            boolean isArrival = "arrival".equals(vs.mode);
+
+            // 1. Widok zwinięty (pasek powiadomień)
+            RemoteViews collapsed = new RemoteViews(pkg, R.layout.notif_tracking_collapsed);
+            collapsed.setTextViewText(R.id.notifCollapsedTitle, vs.stationName);
+            collapsed.setTextViewText(R.id.notifCollapsedSub, vs.subtitle);
+            collapsed.setTextViewText(R.id.notifCollapsedBadge, vs.badgeText);
+            collapsed.setImageViewResource(R.id.notifCollapsedIcon, isArrival ? R.drawable.ic_notif_train : R.drawable.ic_notif_bell);
+            collapsed.setInt(R.id.notifCollapsedIcon, "setBackgroundResource", isArrival ? R.drawable.notif_icon_box_emerald : R.drawable.notif_icon_box_sky);
+
+            // 2. Widok rozwinięty / ekran blokady (Midnight Glass + lista najbliższych stacji)
+            RemoteViews expanded = new RemoteViews(pkg, R.layout.notif_tracking_expanded);
+            String headerRoute = (!fromStation.isEmpty() && !toStation.isEmpty())
+                ? ("Obsługa: " + fromStation + " → " + toStation)
+                : ("Obsługa: " + trainLabel);
+            expanded.setTextViewText(R.id.notifHeaderRoute, headerRoute);
+            expanded.setTextViewText(R.id.notifHeaderBadge, vs.badgeText);
+
+            int bannerBgRes = isApproach
+                ? R.drawable.notif_banner_alarm_bg
+                : (isArrival ? R.drawable.notif_banner_arrival_bg : R.drawable.notif_banner_normal_bg);
+            expanded.setInt(R.id.notifBannerBox, "setBackgroundResource", bannerBgRes);
+            expanded.setImageViewResource(R.id.notifBannerIcon, isArrival ? R.drawable.ic_notif_train : R.drawable.ic_notif_bell);
+            expanded.setInt(R.id.notifBannerIcon, "setBackgroundResource", isArrival ? R.drawable.notif_icon_box_emerald : R.drawable.notif_icon_box_sky);
+            expanded.setTextViewText(R.id.notifBannerKicker, vs.kicker);
+            expanded.setTextColor(
+                R.id.notifBannerKicker,
+                isArrival ? Color.parseColor("#34D399") : Color.parseColor("#38BDF8")
+            );
+            expanded.setTextViewText(R.id.notifBannerStation, vs.stationName);
+            expanded.setTextViewText(R.id.notifBannerSub, vs.subtitle);
+
+            int startIdx = Math.max(0, vs.upcomingStartIdx);
+            StopPoint r1 = (startIdx < stops.size()) ? stops.get(startIdx) : null;
+            StopPoint r2 = (startIdx + 1 < stops.size()) ? stops.get(startIdx + 1) : null;
+            StopPoint r3 = (startIdx + 2 < stops.size()) ? stops.get(startIdx + 2) : null;
+
+            bindNotificationStationRow(
+                expanded, R.id.notifRow1, R.id.notifRow1Name, R.id.notifRow1Do, R.id.notifRow1Plat,
+                R.id.notifRow1Radio, R.id.notifRow1Gsmr, R.id.notifRow1Delay, R.id.notifRow1Time, r1, true
+            );
+            bindNotificationStationRow(
+                expanded, R.id.notifRow2, R.id.notifRow2Name, R.id.notifRow2Do, R.id.notifRow2Plat,
+                R.id.notifRow2Radio, R.id.notifRow2Gsmr, R.id.notifRow2Delay, R.id.notifRow2Time, r2, false
+            );
+            bindNotificationStationRow(
+                expanded, R.id.notifRow3, R.id.notifRow3Name, R.id.notifRow3Do, R.id.notifRow3Plat,
+                R.id.notifRow3Radio, R.id.notifRow3Gsmr, R.id.notifRow3Delay, R.id.notifRow3Time, r3, false
+            );
+
+            builder
+                .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(collapsed)
+                .setCustomBigContentView(expanded);
+        } catch (Exception e) {
+            builder.setStyle(new NotificationCompat.BigTextStyle().bigText(bigText));
+        }
+
+        Notification built = builder.build();
         lastTrackingNotification = built;
         return built;
     }
 
-    private void updateTrackingNotification(String title, String shortText, String bigText, String stateKey) {
+    private void updateTrackingNotification(String title, String shortText, String bigText, String stateKey, NotifVisualState visual) {
         if (bigText == null) return;
-        String sig = title + "|" + bigText;
+        NotifVisualState vs = visual != null ? visual : buildDefaultVisualState();
+        String sig = title + "|" + bigText + "|" + vs.mode + "|" + vs.upcomingStartIdx;
         if (sig.equals(lastNotifSignature)) return;
         String cleanState = stateKey != null ? stateKey : "";
         long nowMs = System.currentTimeMillis();
@@ -1681,7 +1901,7 @@ public class StationTrackingService extends Service {
         lastNotifStateKey = cleanState;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(NOTIFICATION_ID_TRACKING, buildTrackingNotification(title, shortText, bigText));
+            nm.notify(NOTIFICATION_ID_TRACKING, buildTrackingNotification(title, shortText, bigText, vs));
         }
     }
 
