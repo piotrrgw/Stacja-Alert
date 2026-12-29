@@ -62,7 +62,7 @@ Aplikacja skupia się wyłącznie na obsłudze pociągu: konfiguracji odcinka ob
 
 ## 5. Backend i Firebase Hosting (`hosting/`, `https://stacja-alert.web.app`)
 Katalog `hosting/` jest całkowicie odizolowany od `web/` i **nigdy nie trafia** do paczki Android APK ani OTA (`scripts/prepare-web.mjs` kopiuje wyłącznie `web/`).
-- `hosting/index.html` — publiczna strona pobierania aplikacji: stały link do `StacjaAlert-latest.apk`, lokalnie generowany kod QR (SVG), live podgląd wersji/opisu z GitHub Releases API oraz link do panelu admina.
+- `hosting/index.html` — responsywna (mobile-first `320 px`–`2560 px`) publiczna strona pobierania aplikacji: pełnoszerokościowe CTA `StacjaAlert-latest.apk` z rozmiarem pliku z GitHub Releases API, przyklejony dolny pasek pobierania na telefonach, wizualny podgląd ekranu służby i alarmu zbliżania, czytelny rozwijany changelog, lokalnie generowany kod QR (SVG — widoczny obok na desktopie i rozwijany na telefonach), 3-krokowa instrukcja instalacji APK oraz link do panelu admina.
 - `hosting/admin.html` + `hosting/js/admin.js` + `hosting/css/admin.css` — panel administratora z uwierzytelnianiem **Firebase Auth** (Google Sign-In + Email/Hasło) i kolejką akceptacji kont (`admins/{uid}`):
   - **Telemetria (`system/telemetry/clients`)**: KPI (24h/7d/Android/Web), rozkład wersji i sekcji, wyszukiwarka urządzeń, podgląd 25-elementowej historii zdarzeń, usuwanie (Super Admin).
   - **Zgłoszenia awarii (`zgloszenia_awarii`)**: filtry statusów (`Nowe` / `W trakcie` / `Rozwiązane`), notatki administratora, zmiana statusu, usuwanie (Super Admin).

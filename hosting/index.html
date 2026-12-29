@@ -2,262 +2,1166 @@
 <html lang="pl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0b1120">
-    <title>Stacja Alert — Pobierz aplikację Android</title>
-    <meta name="description" content="Stacja Alert — asystent obsługi pociągu dla drużyn PKP Intercity: alarmy zbliżania 5 km + lektor TTS, gong wjazdu 500 m, opóźnienia LIVE i hybrydowe zakończenie obsługi.">
+    <title>Stacja Alert — Pobierz aplikację Android dla drużyn pociągowych</title>
+    <meta name="description" content="Stacja Alert — niezawodny asystent obsługi pociągu dla drużyn PKP Intercity: alarmy zbliżania 5 km + polski lektor TTS, gong wjazdu 500 m, opóźnienia LIVE, perony, kanały radiowe i GSM-R.">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
-    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,500,0,0" />
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
     <style>
         :root {
-            --bg: #0b1120;
-            --card: rgba(30, 41, 59, 0.76);
-            --border: rgba(148, 163, 184, 0.22);
+            --bg: #070d1a;
+            --bg-elevated: rgba(15, 23, 42, 0.84);
+            --card: rgba(22, 32, 52, 0.78);
+            --card-strong: rgba(30, 41, 59, 0.92);
+            --border: rgba(148, 163, 184, 0.18);
+            --border-strong: rgba(56, 189, 248, 0.34);
             --text: #f8fafc;
+            --text-soft: #cbd5e1;
             --muted: #94a3b8;
             --primary: #38bdf8;
+            --primary-soft: rgba(56, 189, 248, 0.14);
             --accent: #10b981;
             --accent-dark: #059669;
+            --accent-glow: rgba(16, 185, 129, 0.38);
+            --warn: #f59e0b;
+            --radius-lg: 22px;
+            --radius-md: 16px;
+            --radius-sm: 12px;
         }
-        * { box-sizing: border-box; }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html {
+            scroll-behavior: smooth;
+            overflow-x: hidden;
+        }
+
         body {
             margin: 0;
             min-height: 100vh;
+            overflow-x: hidden;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: radial-gradient(circle at top right, #1e293b 0%, #0b1120 65%);
+            background:
+                radial-gradient(ellipse 90% 55% at 85% -5%, rgba(56, 189, 248, 0.16), transparent 60%),
+                radial-gradient(ellipse 75% 45% at 10% 10%, rgba(16, 185, 129, 0.13), transparent 55%),
+                linear-gradient(180deg, #0b1324 0%, #070d1a 55%, #060b16 100%);
             color: var(--text);
             display: flex;
             flex-direction: column;
+            line-height: 1.5;
+            padding-bottom: calc(82px + env(safe-area-inset-bottom));
         }
+
+        .material-symbols-outlined {
+            font-size: 1.25rem;
+            line-height: 1;
+            vertical-align: middle;
+            flex-shrink: 0;
+        }
+
+        /* Górny pasek nawigacji */
+        .topbar {
+            width: 100%;
+            max-width: 1080px;
+            margin: 0 auto;
+            padding: 14px 16px 4px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .topbar-brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            text-decoration: none;
+            color: var(--text);
+            min-width: 0;
+        }
+
+        .topbar-brand img {
+            width: 34px;
+            height: 34px;
+            border-radius: 9px;
+            flex-shrink: 0;
+            box-shadow: 0 4px 14px rgba(56, 189, 248, 0.25);
+        }
+
+        .topbar-name {
+            font-weight: 800;
+            font-size: 1rem;
+            letter-spacing: -0.2px;
+            white-space: nowrap;
+        }
+
+        .topbar-beta {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(245, 158, 11, 0.16);
+            border: 1px solid rgba(245, 158, 11, 0.42);
+            color: #fbbf24;
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+        }
+
+        .topbar-links {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .topbar-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            min-height: 40px;
+            padding: 0 10px;
+            border-radius: 10px;
+            color: var(--text-soft);
+            text-decoration: none;
+            font-size: 0.82rem;
+            font-weight: 700;
+            background: rgba(148, 163, 184, 0.08);
+            border: 1px solid var(--border);
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+
+        .topbar-link:hover {
+            background: rgba(148, 163, 184, 0.16);
+            color: #fff;
+        }
+
         .wrap {
             width: 100%;
-            max-width: 960px;
+            max-width: 1080px;
             margin: 0 auto;
-            padding: 32px 18px 48px;
+            padding: 12px 16px 36px;
             flex: 1;
         }
+
+        /* HERO */
         .hero {
             background: var(--card);
             border: 1px solid var(--border);
-            border-radius: 22px;
-            padding: 28px 24px;
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+            border-radius: var(--radius-lg);
+            padding: 20px 16px;
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
             display: grid;
-            grid-template-columns: 1.35fr 0.85fr;
-            gap: 24px;
-            align-items: center;
+            grid-template-columns: 1fr;
+            gap: 22px;
+            position: relative;
+            overflow: hidden;
         }
-        @media (max-width: 760px) {
-            .hero { grid-template-columns: 1fr; text-align: center; }
-            .brand-row { justify-content: center; }
-            .cta-row { justify-content: center; }
+
+        .hero::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--primary), var(--accent), transparent);
+            opacity: 0.75;
         }
-        .brand-row {
+
+        .hero-copy {
             display: flex;
-            align-items: center;
-            gap: 14px;
-            margin-bottom: 12px;
+            flex-direction: column;
+            align-items: flex-start;
+            min-width: 0;
         }
-        .brand-row img { width: 56px; height: 56px; border-radius: 14px; }
-        h1 { margin: 0; font-size: 2rem; font-weight: 900; letter-spacing: -0.5px; }
+
         .ver-pill {
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            padding: 4px 10px;
+            padding: 5px 11px;
             border-radius: 999px;
-            background: rgba(56, 189, 248, 0.14);
+            background: var(--primary-soft);
             color: var(--primary);
-            border: 1px solid rgba(56, 189, 248, 0.35);
-            font-size: 0.82rem;
-            font-weight: 700;
-            margin-top: 6px;
-        }
-        .lead {
-            color: var(--muted);
-            font-size: 1rem;
-            line-height: 1.6;
-            margin: 12px 0 20px;
-        }
-        .cta-row {
-            display: flex;
+            border: 1px solid var(--border-strong);
+            font-size: 0.76rem;
+            font-weight: 800;
+            max-width: 100%;
             flex-wrap: wrap;
+        }
+
+        .live-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.22);
+            flex-shrink: 0;
+        }
+
+        h1 {
+            margin: 14px 0 10px;
+            font-size: clamp(1.55rem, 6.2vw, 2.55rem);
+            font-weight: 900;
+            line-height: 1.14;
+            letter-spacing: -0.025em;
+            color: #ffffff;
+        }
+
+        .h1-accent {
+            background: linear-gradient(135deg, #38bdf8 0%, #34d399 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .lead {
+            margin: 0 0 18px;
+            color: var(--text-soft);
+            font-size: clamp(0.92rem, 3.6vw, 1.04rem);
+            line-height: 1.58;
+            max-width: 58ch;
+        }
+
+        .lead strong {
+            color: #ffffff;
+        }
+
+        /* Główny blok CTA */
+        .cta-stack {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
             gap: 10px;
         }
+
         .btn-download {
+            width: 100%;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 8px;
-            min-height: 52px;
-            padding: 12px 22px;
-            border-radius: 12px;
-            background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+            gap: 10px;
+            min-height: 58px;
+            padding: 12px 20px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
             color: #ffffff;
             text-decoration: none;
             font-weight: 800;
-            font-size: 1rem;
-            box-shadow: 0 8px 22px rgba(16, 185, 129, 0.35);
-            transition: transform 0.15s ease;
+            font-size: 1.02rem;
+            box-shadow: 0 10px 28px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+            transition: transform 0.14s ease, box-shadow 0.18s ease, filter 0.18s ease;
         }
-        .btn-download:active { transform: scale(0.98); }
+
+        .btn-download:hover {
+            filter: brightness(1.06);
+            box-shadow: 0 14px 32px rgba(16, 185, 129, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+        }
+
+        .btn-download:active {
+            transform: scale(0.985);
+        }
+
+        .btn-download-text {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            line-height: 1.2;
+            text-align: left;
+        }
+
+        .btn-download-sub {
+            font-size: 0.74rem;
+            font-weight: 600;
+            color: rgba(236, 253, 245, 0.88);
+            margin-top: 2px;
+        }
+
+        .cta-secondary-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            width: 100%;
+        }
+
         .btn-secondary {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             gap: 6px;
-            min-height: 52px;
-            padding: 12px 16px;
+            min-height: 46px;
+            padding: 10px 12px;
             border-radius: 12px;
-            background: rgba(148, 163, 184, 0.12);
+            background: rgba(148, 163, 184, 0.1);
             color: var(--text);
             border: 1px solid var(--border);
             text-decoration: none;
             font-weight: 700;
-            font-size: 0.92rem;
-        }
-        .qr-card {
-            background: rgba(15, 23, 42, 0.72);
-            border: 1px solid var(--border);
-            border-radius: 18px;
-            padding: 18px;
+            font-size: 0.84rem;
             text-align: center;
+            transition: background 0.15s ease, border-color 0.15s ease;
         }
-        #qrBox {
-            width: 188px;
-            height: 188px;
-            margin: 0 auto 10px;
-            padding: 10px;
-            background: #ffffff;
+
+        .btn-secondary:hover {
+            background: rgba(148, 163, 184, 0.18);
+            border-color: rgba(148, 163, 184, 0.32);
+        }
+
+        /* Pigułki zaufania */
+        .trust-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            margin-top: 14px;
+            width: 100%;
+        }
+
+        .trust-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.62);
+            border: 1px solid var(--border);
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-soft);
+        }
+
+        .trust-pill .material-symbols-outlined {
+            font-size: 0.96rem;
+            color: var(--accent);
+        }
+
+        /* Wizualny podgląd aplikacji + QR na desktopie */
+        .hero-visual {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            min-width: 0;
+        }
+
+        .phone-preview {
+            background: linear-gradient(180deg, #0f172a 0%, #091020 100%);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            border-radius: 20px;
+            padding: 14px;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+            position: relative;
+        }
+
+        .preview-status-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--muted);
+            margin-bottom: 10px;
+        }
+
+        .preview-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.16);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            font-size: 0.68rem;
+            font-weight: 800;
+        }
+
+        .preview-alert-card {
+            background: linear-gradient(135deg, rgba(2, 132, 199, 0.24), rgba(16, 185, 129, 0.18));
+            border: 1px solid rgba(56, 189, 248, 0.45);
             border-radius: 14px;
+            padding: 12px;
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            margin-bottom: 10px;
+        }
+
+        .preview-alert-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: rgba(56, 189, 248, 0.2);
+            color: var(--primary);
             display: flex;
             align-items: center;
             justify-content: center;
+            flex-shrink: 0;
         }
-        #qrBox svg { width: 100%; height: 100%; display: block; }
-        .qr-caption { font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
-        .notes-box {
-            margin-top: 16px;
-            padding: 12px 14px;
-            border-radius: 12px;
-            background: rgba(15, 23, 42, 0.55);
-            border: 1px solid var(--border);
-            font-size: 0.86rem;
-            color: var(--muted);
-            line-height: 1.5;
-            text-align: left;
+
+        .preview-alert-kicker {
+            font-size: 0.66rem;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            color: var(--primary);
+        }
+
+        .preview-alert-station {
+            font-size: 0.98rem;
+            font-weight: 900;
+            color: #ffffff;
+            line-height: 1.2;
+            margin: 1px 0 2px;
+        }
+
+        .preview-alert-sub {
+            font-size: 0.74rem;
+            color: var(--text-soft);
+        }
+
+        .preview-route-mini {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .preview-stop {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 10px;
+            border-radius: 10px;
+            background: rgba(30, 41, 59, 0.65);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            font-size: 0.78rem;
+        }
+
+        .preview-stop.is-next {
+            border-color: rgba(56, 189, 248, 0.42);
+            background: rgba(56, 189, 248, 0.1);
+        }
+
+        .preview-stop-left {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+        }
+
+        .preview-stop-name {
+            font-weight: 800;
+            color: #f8fafc;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .preview-tag {
+            font-size: 0.66rem;
+            font-weight: 800;
+            padding: 2px 5px;
+            border-radius: 5px;
+            background: rgba(148, 163, 184, 0.16);
+            color: var(--text-soft);
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .preview-tag.is-gsmr {
+            background: rgba(16, 185, 129, 0.16);
+            color: #34d399;
+        }
+
+        .preview-tag.is-delay {
+            background: rgba(245, 158, 11, 0.18);
+            color: #fbbf24;
+        }
+
+        .preview-stop-time {
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+            color: var(--text-soft);
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        /* Karta QR: na desktopie widoczna od razu, na telefonie zwinięta żeby nie marnować ekranu */
+        .qr-desktop-card {
             display: none;
+            background: rgba(15, 23, 42, 0.76);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 14px;
+            align-items: center;
+            gap: 14px;
         }
+
+        .qr-box {
+            width: 112px;
+            height: 112px;
+            padding: 8px;
+            background: #ffffff;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .qr-box svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .qr-caption {
+            font-size: 0.8rem;
+            color: var(--muted);
+            line-height: 1.42;
+            text-align: left;
+        }
+
+        .qr-caption strong {
+            color: #f8fafc;
+            display: block;
+            margin-bottom: 3px;
+            font-size: 0.86rem;
+        }
+
+        /* Sekcje treści */
+        .section-heading {
+            margin: 26px 0 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .section-heading h2 {
+            margin: 0;
+            font-size: clamp(1.08rem, 4.2vw, 1.3rem);
+            font-weight: 900;
+            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .section-heading h2 .material-symbols-outlined {
+            color: var(--primary);
+        }
+
         .grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-            gap: 14px;
-            margin-top: 22px;
+            grid-template-columns: 1fr;
+            gap: 12px;
         }
+
         .feat {
             background: var(--card);
             border: 1px solid var(--border);
-            border-radius: 16px;
-            padding: 18px;
+            border-radius: var(--radius-md);
+            padding: 16px;
+            display: flex;
+            align-items: flex-start;
+            gap: 13px;
         }
-        .feat-head {
+
+        .feat-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            background: var(--primary-soft);
+            color: var(--primary);
             display: flex;
             align-items: center;
-            gap: 8px;
-            font-weight: 800;
-            font-size: 0.98rem;
-            margin-bottom: 6px;
-            color: var(--primary);
+            justify-content: center;
+            flex-shrink: 0;
         }
-        .feat p { margin: 0; font-size: 0.86rem; color: var(--muted); line-height: 1.5; }
-        .install-steps {
-            margin-top: 22px;
+
+        .feat-icon.is-green {
+            background: rgba(16, 185, 129, 0.14);
+            color: #34d399;
+        }
+
+        .feat-icon.is-amber {
+            background: rgba(245, 158, 11, 0.14);
+            color: #fbbf24;
+        }
+
+        .feat-icon.is-violet {
+            background: rgba(167, 139, 250, 0.14);
+            color: #c4b5fd;
+        }
+
+        .feat h3 {
+            margin: 0 0 4px;
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: #ffffff;
+        }
+
+        .feat p {
+            margin: 0;
+            font-size: 0.85rem;
+            color: var(--muted);
+            line-height: 1.5;
+        }
+
+        /* Krok po kroku: instalacja APK */
+        .install-card {
             background: var(--card);
             border: 1px solid var(--border);
-            border-radius: 16px;
-            padding: 20px;
+            border-radius: var(--radius-md);
+            padding: 18px 16px;
         }
-        .install-steps h2 { margin: 0 0 10px; font-size: 1.08rem; color: var(--text); }
-        .install-steps ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 0.9rem; line-height: 1.65; }
-        footer {
-            text-align: center;
-            padding: 20px 16px 28px;
-            color: var(--muted);
+
+        .steps-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 12px;
+        }
+
+        .step-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            background: rgba(15, 23, 42, 0.52);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px;
+        }
+
+        .step-num {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary), var(--accent));
+            color: #06101f;
+            font-weight: 900;
+            font-size: 0.88rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .step-body strong {
+            display: block;
+            color: #ffffff;
+            font-size: 0.9rem;
+            margin-bottom: 2px;
+        }
+
+        .step-body span {
+            display: block;
             font-size: 0.82rem;
+            color: var(--muted);
+            line-height: 1.45;
+        }
+
+        .install-note {
+            margin-top: 12px;
+            padding: 11px 12px;
+            border-radius: 10px;
+            background: rgba(56, 189, 248, 0.08);
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            color: var(--text-soft);
+            font-size: 0.8rem;
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            line-height: 1.45;
+        }
+
+        .install-note .material-symbols-outlined {
+            color: var(--primary);
+            font-size: 1.1rem;
+            margin-top: 1px;
+        }
+
+        /* Rozwijane sekcje: Co nowego + QR na mobile */
+        .accordion-box {
+            margin-top: 14px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+        }
+
+        .accordion-box summary {
+            list-style: none;
+            cursor: pointer;
+            padding: 14px 16px;
+            min-height: 52px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            font-weight: 800;
+            font-size: 0.92rem;
+            color: #ffffff;
+            user-select: none;
+        }
+
+        .accordion-box summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .summary-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .summary-left .material-symbols-outlined {
+            color: var(--primary);
+        }
+
+        .summary-chev {
+            color: var(--muted);
+            transition: transform 0.2s ease;
+        }
+
+        .accordion-box[open] .summary-chev {
+            transform: rotate(180deg);
+        }
+
+        .accordion-content {
+            padding: 0 16px 16px;
             border-top: 1px solid var(--border);
         }
-        footer a { color: var(--primary); text-decoration: none; font-weight: 700; }
+
+        .changelog-list {
+            margin: 12px 0 0;
+            padding-left: 18px;
+            color: var(--text-soft);
+            font-size: 0.84rem;
+            line-height: 1.55;
+        }
+
+        .changelog-list li {
+            margin-bottom: 5px;
+        }
+
+        .changelog-group-title {
+            margin: 12px 0 6px;
+            font-size: 0.8rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: var(--primary);
+        }
+
+        .qr-mobile-inner {
+            padding-top: 14px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            gap: 10px;
+        }
+
+        .qr-mobile-inner .qr-box {
+            width: 172px;
+            height: 172px;
+        }
+
+        /* Przyklejony dolny pasek pobierania na telefonach */
+        .sticky-mobile-cta {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 50;
+            padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+            background: rgba(7, 13, 26, 0.92);
+            border-top: 1px solid var(--border);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            transform: translateY(110%);
+            opacity: 0;
+            pointer-events: none;
+            transition: transform 0.22s ease, opacity 0.22s ease;
+        }
+
+        .sticky-mobile-cta.is-visible {
+            transform: translateY(0);
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .sticky-meta {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            min-width: 0;
+        }
+
+        .sticky-meta img {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            flex-shrink: 0;
+        }
+
+        .sticky-title {
+            font-weight: 800;
+            font-size: 0.88rem;
+            color: #ffffff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .sticky-sub {
+            font-size: 0.72rem;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .sticky-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-height: 44px;
+            padding: 0 15px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 800;
+            font-size: 0.86rem;
+            white-space: nowrap;
+            flex-shrink: 0;
+            box-shadow: 0 6px 16px rgba(16, 185, 129, 0.35);
+        }
+
+        footer {
+            text-align: center;
+            padding: 18px 16px 24px;
+            color: var(--muted);
+            font-size: 0.8rem;
+            border-top: 1px solid var(--border);
+            line-height: 1.6;
+        }
+
+        footer a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: 700;
+        }
+
+        /* Małe ekrany 320px–355px */
+        @media (max-width: 359px) {
+            .topbar { padding: 12px 12px 4px; }
+            .wrap { padding: 10px 12px 28px; }
+            .hero { padding: 16px 13px; border-radius: 18px; }
+            .topbar-link-txt { display: none; }
+            .cta-secondary-row { grid-template-columns: 1fr; }
+            .btn-download { font-size: 0.96rem; padding: 11px 14px; }
+            .preview-alert-card { padding: 10px; gap: 9px; }
+            .preview-stop { padding: 7px 8px; font-size: 0.74rem; }
+        }
+
+        /* Większe smartfony i tablety >= 560px */
+        @media (min-width: 560px) {
+            .grid { grid-template-columns: repeat(2, 1fr); }
+            .hero { padding: 24px 22px; }
+            .cta-stack { max-width: 480px; }
+        }
+
+        /* Tablety / Desktop >= 860px */
+        @media (min-width: 860px) {
+            body { padding-bottom: 0; }
+            .topbar { padding: 20px 24px 8px; }
+            .wrap { padding: 16px 24px 48px; }
+            .hero {
+                grid-template-columns: 1.25fr 0.95fr;
+                padding: 34px 32px;
+                gap: 30px;
+                align-items: center;
+            }
+            .steps-list { grid-template-columns: repeat(3, 1fr); }
+            .qr-desktop-card { display: flex; }
+            .qr-mobile-accordion { display: none; }
+            .sticky-mobile-cta { display: none !important; }
+        }
+
+        /* Duże monitory >= 1200px */
+        @media (min-width: 1200px) {
+            .grid { grid-template-columns: repeat(4, 1fr); }
+        }
     </style>
 </head>
 <body>
+    <header class="topbar">
+        <a href="index.html" class="topbar-brand">
+            <img src="favicon.svg" alt="Stacja Alert">
+            <span class="topbar-name">Stacja Alert</span>
+            <span class="topbar-beta">BETA</span>
+        </a>
+        <nav class="topbar-links" aria-label="Nawigacja">
+            <a class="topbar-link" href="#instalacja">
+                <span class="material-symbols-outlined">help</span>
+                <span class="topbar-link-txt">Instalacja</span>
+            </a>
+            <a class="topbar-link" href="admin.html">
+                <span class="material-symbols-outlined">admin_panel_settings</span>
+                <span class="topbar-link-txt">Admin</span>
+            </a>
+        </nav>
+    </header>
+
     <main class="wrap">
-        <section class="hero">
-            <div>
-                <div class="brand-row">
-                    <img src="favicon.svg" alt="Stacja Alert">
-                    <div>
-                        <h1>Stacja Alert</h1>
-                        <span id="versionBadge" class="ver-pill">
-                            <span class="material-symbols-outlined" style="font-size: 1rem;">verified</span>
-                            <span id="versionText">Wersja Android BETA (najnowsza)</span>
+        <section class="hero" id="heroSection">
+            <div class="hero-copy">
+                <div id="versionBadge" class="ver-pill">
+                    <span class="live-dot" aria-hidden="true"></span>
+                    <span id="versionText">Wersja Android BETA • najnowsza</span>
+                </div>
+
+                <h1>Nigdy nie przegapisz stacji — <span class="h1-accent">nawet przy wygaszonym ekranie</span></h1>
+
+                <p class="lead">
+                    Stacja Alert to lekki asystent na służbę dla drużyn pociągowych. Ustawiasz odcinek <strong>OD → DO</strong>, a aplikacja pilnuje trasy w tle: uruchamia <strong>3× gong PKP + polskiego lektora</strong> na 5 km przed stacją, <strong>gong wjazdu 500 m</strong> i pokazuje opóźnienia LIVE, perony oraz kanały radiowe.
+                </p>
+
+                <div class="cta-stack" id="primaryCtaAnchor">
+                    <a id="btnDownloadApk" class="btn-download" href="https://github.com/piotrrgw/Stacja-Alert/releases/latest/download/StacjaAlert-latest.apk">
+                        <span class="material-symbols-outlined" style="font-size: 1.65rem;">download</span>
+                        <span class="btn-download-text">
+                            <span>Pobierz na Androida (APK)</span>
+                            <span id="downloadMetaSub" class="btn-download-sub">Najnowsze wydanie • Bezpłatne • Bez konta</span>
                         </span>
+                    </a>
+                    <div class="cta-secondary-row">
+                        <a class="btn-secondary" href="#instalacja">
+                            <span class="material-symbols-outlined">install_mobile</span>
+                            <span>Jak zainstalować?</span>
+                        </a>
+                        <a class="btn-secondary" href="https://github.com/piotrrgw/Stacja-Alert/releases/latest" target="_blank" rel="noopener noreferrer">
+                            <span class="material-symbols-outlined">new_releases</span>
+                            <span>Wydania GitHub</span>
+                        </a>
                     </div>
                 </div>
-                <p class="lead">
-                    Lekki asystent obsługi pociągu dla drużyn pociągowych: konfiguracja odcinka <strong>OD → DO</strong>, alarm zbliżania <strong>5 km (3× gong + lektor TTS)</strong>, osobny gong wjazdu <strong>≤ 500 m</strong>, opóźnienia LIVE, perony, kanały radiowe, GSM-R oraz hybrydowe zakończenie obsługi.
-                </p>
-                <div class="cta-row">
-                    <a id="btnDownloadApk" class="btn-download" href="https://github.com/piotrrgw/Stacja-Alert/releases/latest/download/StacjaAlert-latest.apk">
-                        <span class="material-symbols-outlined">download</span>
-                        <span>Pobierz APK (Android)</span>
-                    </a>
-                    <a class="btn-secondary" href="https://github.com/piotrrgw/Stacja-Alert/releases/latest" target="_blank" rel="noopener noreferrer">
-                        <span class="material-symbols-outlined">new_releases</span>
-                        <span>Wszystkie wydania</span>
-                    </a>
+
+                <div class="trust-pills" aria-label="Najważniejsze zalety">
+                    <span class="trust-pill"><span class="material-symbols-outlined">campaign</span> Przebija DND i wyciszenie</span>
+                    <span class="trust-pill"><span class="material-symbols-outlined">wifi_off</span> Działa offline (GPS + TTS)</span>
+                    <span class="trust-pill"><span class="material-symbols-outlined">battery_saver</span> Niskie zużycie baterii</span>
+                    <span class="trust-pill"><span class="material-symbols-outlined">system_update</span> Szybkie aktualizacje OTA</span>
                 </div>
-                <div id="releaseNotesBox" class="notes-box"></div>
             </div>
-            <div class="qr-card">
-                <div id="qrBox" aria-label="Kod QR do pobrania Stacja Alert APK"></div>
-                <div class="qr-caption">
-                    <strong>Zeskanuj telefonem Android</strong><br>
-                    Bezpośrednie pobranie najnowszej wersji <code>StacjaAlert-latest.apk</code>
+
+            <div class="hero-visual">
+                <!-- Podgląd ekranu służby -->
+                <div class="phone-preview" aria-label="Podgląd działania aplikacji Stacja Alert">
+                    <div class="preview-status-row">
+                        <span>Obsługa: WARSZAWA CENTR. → KRAKÓW GŁ.</span>
+                        <span class="preview-chip">GPS + PLK</span>
+                    </div>
+
+                    <div class="preview-alert-card">
+                        <div class="preview-alert-icon">
+                            <span class="material-symbols-outlined" style="font-size: 1.45rem;">notifications_active</span>
+                        </div>
+                        <div style="min-width: 0;">
+                            <div class="preview-alert-kicker">Alarm zbliżania • 3× gong + TTS</div>
+                            <div class="preview-alert-station">Włoszczowa Północ</div>
+                            <div class="preview-alert-sub">Pozostało ~4,6 km • Wygłoś komunikat pożegnalny</div>
+                        </div>
+                    </div>
+
+                    <div class="preview-route-mini">
+                        <div class="preview-stop is-next">
+                            <div class="preview-stop-left">
+                                <span class="preview-stop-name">Włoszczowa Płn.</span>
+                                <span class="preview-tag">Peron II/1</span>
+                                <span class="preview-tag">R2</span>
+                                <span class="preview-tag is-gsmr">GSM-R</span>
+                            </div>
+                            <span class="preview-stop-time">14:22</span>
+                        </div>
+                        <div class="preview-stop">
+                            <div class="preview-stop-left">
+                                <span class="preview-stop-name">Miechów</span>
+                                <span class="preview-tag">Peron I/2</span>
+                                <span class="preview-tag is-delay">+4m</span>
+                            </div>
+                            <span class="preview-stop-time">14:51</span>
+                        </div>
+                        <div class="preview-stop">
+                            <div class="preview-stop-left">
+                                <span class="preview-stop-name">Kraków Główny</span>
+                                <span class="preview-tag" style="background: rgba(244, 63, 94, 0.2); color: #fda4af;">DO</span>
+                                <span class="preview-tag">R3</span>
+                            </div>
+                            <span class="preview-stop-time">15:18</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kod QR widoczny od razu na komputerze / tablecie -->
+                <div class="qr-desktop-card">
+                    <div id="qrBoxDesktop" class="qr-box" aria-label="Kod QR do pobrania Stacja Alert APK"></div>
+                    <div class="qr-caption">
+                        <strong>Otwierasz na komputerze?</strong>
+                        Zeskanuj kod QR aparatem telefonu Android, aby natychmiast pobrać <code>StacjaAlert-latest.apk</code>.
+                    </div>
                 </div>
             </div>
         </section>
+
+        <!-- Rozwijany changelog z GitHub Releases (czytelnie sformatowany) -->
+        <details id="changelogAccordion" class="accordion-box" style="display: none;">
+            <summary>
+                <span class="summary-left">
+                    <span class="material-symbols-outlined">auto_awesome</span>
+                    <span id="changelogSummaryTitle">Co nowego w tej wersji?</span>
+                </span>
+                <span class="material-symbols-outlined summary-chev">expand_more</span>
+            </summary>
+            <div id="changelogBody" class="accordion-content"></div>
+        </details>
+
+        <!-- Kod QR na telefonach (zwinięty, żeby nie zajmować miejsca nad przyciskiem pobierania) -->
+        <details class="accordion-box qr-mobile-accordion">
+            <summary>
+                <span class="summary-left">
+                    <span class="material-symbols-outlined">qr_code_2</span>
+                    <span>Udostępnij lub pobierz na inny telefon (kod QR)</span>
+                </span>
+                <span class="material-symbols-outlined summary-chev">expand_more</span>
+            </summary>
+            <div class="accordion-content">
+                <div class="qr-mobile-inner">
+                    <div id="qrBoxMobile" class="qr-box" aria-label="Kod QR do pobrania Stacja Alert APK"></div>
+                    <div style="font-size: 0.82rem; color: var(--muted); max-width: 280px;">
+                        Pokaż ten kod koledze z drużyny — zeskanowanie aparatem od razu pobierze najnowszą wersję <code>StacjaAlert-latest.apk</code>.
+                    </div>
+                </div>
+            </div>
+        </details>
+
+        <div class="section-heading">
+            <h2><span class="material-symbols-outlined">bolt</span> Dlaczego drużyny korzystają ze Stacja Alert?</h2>
+        </div>
 
         <section class="grid">
             <article class="feat">
-                <div class="feat-head"><span class="material-symbols-outlined">notifications_active</span> Alarmy 5 km + TTS i 500 m</div>
-                <p>3-krotny gong PKP i polski lektor offline na 5 km przed stacją oraz osobny, dwukrotny gong potwierdzający wjazd w obręb 500 m.</p>
+                <div class="feat-icon">
+                    <span class="material-symbols-outlined">notifications_active</span>
+                </div>
+                <div>
+                    <h3>Alarm 5 km + TTS i gong 500 m</h3>
+                    <p>3-krotny gong PKP i polski lektor offline na 5 km przed stacją (lub w połowie krótkiego szlaku) oraz osobny, dwukrotny gong na 500 m przed peronem.</p>
+                </div>
             </article>
+
             <article class="feat">
-                <div class="feat-head"><span class="material-symbols-outlined">campaign</span> Kanał krytyczny i bateria</div>
-                <p>Alarmy działają przy zablokowanym ekranie, potrafią przebić wyciszenie i tryb „Nie przeszkadzać” (DND) oraz pracują ponad oszczędzaniem baterii.</p>
+                <div class="feat-icon is-amber">
+                    <span class="material-symbols-outlined">campaign</span>
+                </div>
+                <div>
+                    <h3>Kanał krytyczny i blokada ekranu</h3>
+                    <p>Działa w tle przy zablokowanym telefonie, przebija tryb „Nie przeszkadzać” (DND) i wyciszenie, a na ekranie blokady pokazuje następną stację i prędkość.</p>
+                </div>
             </article>
+
             <article class="feat">
-                <div class="feat-head"><span class="material-symbols-outlined">route</span> Obsługa OD → DO i opóźnienia LIVE</div>
-                <p>Pełny pakiet służbowy: godziny planowe i rzeczywiste PLK, perony/tory, kanały R1–R7, GSM-R, rezerwacje [R] oraz granice Zakładów PKP IC.</p>
+                <div class="feat-icon is-green">
+                    <span class="material-symbols-outlined">route</span>
+                </div>
+                <div>
+                    <h3>Komplet danych na trasie OD → DO</h3>
+                    <p>Opóźnienia LIVE z PLK, planowe perony i tory, kanały radiowe R1–R7, GSM-R, rezerwacje [R], granice Zakładów PKP IC i automatyczne zakończenie obsługi.</p>
+                </div>
             </article>
+
             <article class="feat">
-                <div class="feat-head"><span class="material-symbols-outlined">system_update</span> Automatyczne aktualizacje OTA</div>
-                <p>Po pierwszej instalacji APK kolejne poprawki pobierają się w kilka sekund bezpośrednio wewnątrz aplikacji z weryfikacją SHA-256.</p>
+                <div class="feat-icon is-violet">
+                    <span class="material-symbols-outlined">system_update</span>
+                </div>
+                <div>
+                    <h3>Oszczędna bateria i aktualizacje OTA</h3>
+                    <p>Adaptacyjne zarządzanie GPS i energią na długie służby oraz szybkie aktualizacje z weryfikacją SHA-256 bez ręcznego szukania plików.</p>
+                </div>
             </article>
         </section>
 
-        <section class="install-steps">
-            <h2>Jak zainstalować na Androidzie?</h2>
-            <ol>
-                <li>Kliknij <strong>Pobierz APK (Android)</strong> lub zeskanuj kod QR telefonem.</li>
-                <li>Otwórz pobrany plik <code>StacjaAlert-latest.apk</code> i przy pierwszej instalacji zezwól przeglądarce na instalację aplikacji.</li>
-                <li>Po uruchomieniu kliknij baner <strong>Gotowość alertów</strong> (lub <em>Menu → Uprawnienia</em>) i włącz GPS w tle „Zawsze”, brak limitu baterii oraz dostęp DND.</li>
+        <div class="section-heading" id="instalacja">
+            <h2><span class="material-symbols-outlined">install_mobile</span> Instalacja na Androidzie w 30 sekund</h2>
+        </div>
+
+        <section class="install-card">
+            <ol class="steps-list">
+                <li class="step-item">
+                    <span class="step-num">1</span>
+                    <div class="step-body">
+                        <strong>Pobierz plik APK</strong>
+                        <span>Kliknij zielony przycisk <em>Pobierz na Androida (APK)</em> powyżej — pobiera się bezpośrednio z GitHub Releases.</span>
+                    </div>
+                </li>
+                <li class="step-item">
+                    <span class="step-num">2</span>
+                    <div class="step-body">
+                        <strong>Zainstaluj paczkę</strong>
+                        <span>Otwórz pobrany plik <code>StacjaAlert-latest.apk</code> i przy pierwszej instalacji zezwól przeglądarce na instalację aplikacji.</span>
+                    </div>
+                </li>
+                <li class="step-item">
+                    <span class="step-num">3</span>
+                    <div class="step-body">
+                        <strong>Włącz gotowość 5/5</strong>
+                        <span>Po uruchomieniu kliknij baner <em>Gotowość alertów</em> i włącz GPS w tle „Zawsze”, brak limitu baterii oraz dostęp DND.</span>
+                    </div>
+                </li>
             </ol>
+
+            <div class="install-note">
+                <span class="material-symbols-outlined">verified_user</span>
+                <span><strong>Bezpieczna instalacja poza Google Play:</strong> aplikacja jest publicznie otwarta na GitHub, nie wymaga logowania i nie zbiera danych osobowych. Kolejne aktualizacje pobierzesz jednym kliknięciem wewnątrz aplikacji.</span>
+            </div>
         </section>
     </main>
+
+    <!-- Przyklejony pasek pobierania na telefonach po przewinięciu poniżej Hero -->
+    <div id="stickyMobileCta" class="sticky-mobile-cta" aria-hidden="true">
+        <div class="sticky-meta">
+            <img src="favicon.svg" alt="Stacja Alert">
+            <div style="min-width: 0;">
+                <div class="sticky-title">Stacja Alert</div>
+                <div id="stickySubText" class="sticky-sub">Android APK • Bezpłatna</div>
+            </div>
+        </div>
+        <a id="stickyDownloadBtn" class="sticky-btn" href="https://github.com/piotrrgw/Stacja-Alert/releases/latest/download/StacjaAlert-latest.apk">
+            <span class="material-symbols-outlined" style="font-size: 1.15rem;">download</span>
+            <span>Pobierz APK</span>
+        </a>
+    </div>
 
     <footer>
         <strong>Stacja Alert</strong> (<code>pl.stacjaalert.app</code>) &bull;
@@ -270,32 +1174,131 @@
             var APK_URL = 'https://github.com/piotrrgw/Stacja-Alert/releases/latest/download/StacjaAlert-latest.apk';
             var MANIFEST_API = 'https://api.github.com/repos/piotrrgw/Stacja-Alert/releases/latest';
 
-            // Wygeneruj lokalny kod QR SVG (bez zewnętrznych serwerów śledzących)
-            try {
-                if (typeof window.qrcode === 'function') {
+            function renderQrInto(id) {
+                try {
+                    if (typeof window.qrcode !== 'function') return;
+                    var box = document.getElementById(id);
+                    if (!box) return;
                     var qr = window.qrcode(0, 'M');
                     qr.addData(APK_URL);
                     qr.make();
-                    var box = document.getElementById('qrBox');
-                    if (box) box.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+                    box.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+                } catch (e) {}
+            }
+
+            window.addEventListener('DOMContentLoaded', function() {
+                renderQrInto('qrBoxDesktop');
+                renderQrInto('qrBoxMobile');
+            });
+
+            // Przyklejony dolny pasek pobierania na mobile po przewinięciu poniżej głównego przycisku CTA
+            try {
+                var ctaAnchor = document.getElementById('primaryCtaAnchor');
+                var stickyBar = document.getElementById('stickyMobileCta');
+                if (ctaAnchor && stickyBar && typeof IntersectionObserver !== 'undefined') {
+                    var obs = new IntersectionObserver(function(entries) {
+                        var visible = entries[0] && entries[0].isIntersecting;
+                        stickyBar.classList.toggle('is-visible', !visible);
+                        stickyBar.setAttribute('aria-hidden', visible ? 'true' : 'false');
+                    }, { threshold: 0.1 });
+                    obs.observe(ctaAnchor);
                 }
             } catch (e) {}
 
-            // Pobierz opis najnowszego wydania z GitHub API
+            function renderCleanChangelog(rawBody, container) {
+                if (!rawBody || !container) return false;
+                var lines = String(rawBody).split(/\r?\n/);
+                var frag = document.createDocumentFragment();
+                var currentUl = null;
+                var itemCount = 0;
+
+                for (var i = 0; i < lines.length; i++) {
+                    var line = lines[i].trim();
+                    if (!line || /^###\s+Stacja Alert/i.test(line)) continue;
+
+                    if (/^(\*\*|#{1,3}\s+)/.test(line) && !/^[-*]\s+/.test(line)) {
+                        var headingText = line
+                            .replace(/^#{1,3}\s+/, '')
+                            .replace(/\*\*/g, '')
+                            .replace(/:$/, '')
+                            .trim();
+                        if (headingText) {
+                            var h = document.createElement('div');
+                            h.className = 'changelog-group-title';
+                            h.textContent = headingText;
+                            frag.appendChild(h);
+                            currentUl = null;
+                        }
+                        continue;
+                    }
+
+                    var bulletMatch = line.match(/^[-*]\s+(.*)$/);
+                    var cleanText = (bulletMatch ? bulletMatch[1] : line)
+                        .replace(/`([^`]+)`/g, '$1')
+                        .replace(/\*\*([^*]+)\*\*/g, '$1')
+                        .trim();
+                    if (!cleanText) continue;
+
+                    if (!currentUl) {
+                        currentUl = document.createElement('ul');
+                        currentUl.className = 'changelog-list';
+                        frag.appendChild(currentUl);
+                    }
+                    var li = document.createElement('li');
+                    li.textContent = cleanText;
+                    currentUl.appendChild(li);
+                    itemCount++;
+                    if (itemCount >= 14) break;
+                }
+
+                if (itemCount === 0) return false;
+                container.innerHTML = '';
+                container.appendChild(frag);
+                return true;
+            }
+
+            // Pobierz najnowszą wersję, rozmiar APK i opis zmian z GitHub Releases API
             fetch(MANIFEST_API, { headers: { 'Accept': 'application/vnd.github+json' } })
                 .then(function(r) { return r.ok ? r.json() : null; })
                 .then(function(rel) {
                     if (!rel) return;
-                    var verText = document.getElementById('versionText');
-                    if (verText && rel.tag_name) {
-                        var dt = rel.published_at ? new Date(rel.published_at).toLocaleDateString('pl-PL') : '';
-                        verText.textContent = 'Najnowsza wersja: ' + rel.tag_name + (dt ? (' (' + dt + ')') : '');
+                    var tag = rel.tag_name ? String(rel.tag_name).trim() : '';
+                    var dt = rel.published_at ? new Date(rel.published_at).toLocaleDateString('pl-PL') : '';
+                    var apkSizeMb = '';
+
+                    if (Array.isArray(rel.assets)) {
+                        for (var i = 0; i < rel.assets.length; i++) {
+                            var a = rel.assets[i];
+                            if (a && a.name && /\.apk$/i.test(a.name) && a.size > 0) {
+                                apkSizeMb = (a.size / (1024 * 1024)).toFixed(1) + ' MB';
+                                break;
+                            }
+                        }
                     }
-                    var notesBox = document.getElementById('releaseNotesBox');
-                    if (notesBox && rel.body) {
-                        notesBox.textContent = rel.body.slice(0, 500);
-                        notesBox.style.whiteSpace = 'pre-line';
-                        notesBox.style.display = 'block';
+
+                    var verText = document.getElementById('versionText');
+                    if (verText && tag) {
+                        verText.textContent = 'Najnowsza wersja: ' + tag + (dt ? (' • ' + dt) : '');
+                    }
+
+                    var subParts = [];
+                    if (tag) subParts.push(tag);
+                    if (apkSizeMb) subParts.push(apkSizeMb);
+                    subParts.push('Android 7+');
+                    var subLine = subParts.join(' • ');
+
+                    var dlSub = document.getElementById('downloadMetaSub');
+                    if (dlSub && subLine) dlSub.textContent = subLine + ' • Bezpłatna';
+
+                    var stickySub = document.getElementById('stickySubText');
+                    if (stickySub && subLine) stickySub.textContent = subLine;
+
+                    var acc = document.getElementById('changelogAccordion');
+                    var bodyEl = document.getElementById('changelogBody');
+                    var titleEl = document.getElementById('changelogSummaryTitle');
+                    if (acc && bodyEl && rel.body && renderCleanChangelog(rel.body, bodyEl)) {
+                        if (titleEl && tag) titleEl.textContent = 'Co nowego w ' + tag + '?';
+                        acc.style.display = 'block';
                     }
                 })
                 .catch(function() {});
