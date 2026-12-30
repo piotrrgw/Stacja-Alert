@@ -39,7 +39,7 @@ const IS_NATIVE = detectNativeCapacitor();
 let _backPressLastTs = 0;
 let _bridgeInitialized = false;
 let _trackingListenersBound = false;
-let _trackingCallbacks = { onLocation: null, onStationAlert: null, onStationArrival: null, onDutyCompleted: null, onStopped: null };
+let _trackingCallbacks = { onLocation: null, onStationAlert: null, onStationArrival: null, onDutyCompleted: null, onStopped: null, onQueueChanged: null, onDutyAutoStarted: null };
 
 function showNativeToast(message, durationMs) {
     if (typeof document === 'undefined' || !document.body) return;
@@ -320,6 +320,49 @@ export async function clearCompletedDutyFlag() {
     try { await plugin.clearCompletedDuty(); } catch (e) {}
 }
 
+export async function getDutyQueue() {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.getDutyQueue !== 'function') return null;
+    try { return await plugin.getDutyQueue(); } catch (e) { return null; }
+}
+
+export async function setDutyQueue(queueArray, scheduleStandby) {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.setDutyQueue !== 'function') return null;
+    try {
+        return await plugin.setDutyQueue({
+            queueJson: JSON.stringify(Array.isArray(queueArray) ? queueArray : []),
+            scheduleStandby: Boolean(scheduleStandby)
+        });
+    } catch (e) {
+        return null;
+    }
+}
+
+export async function setQueuePrefs(opts) {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.setQueuePrefs !== 'function') return null;
+    try { return await plugin.setQueuePrefs(opts || {}); } catch (e) { return null; }
+}
+
+export async function wakeNextDutyNow() {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.wakeNextDutyNow !== 'function') return { started: false };
+    try { return await plugin.wakeNextDutyNow(); } catch (e) { return { started: false }; }
+}
+
+export async function clearDutyQueueNative() {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.clearDutyQueue !== 'function') return;
+    try { await plugin.clearDutyQueue(); } catch (e) {}
+}
+
+export async function clearLastAutoStartedNative() {
+    const plugin = getCapPlugin('StationTracking');
+    if (!IS_NATIVE || !plugin || typeof plugin.clearLastAutoStarted !== 'function') return;
+    try { await plugin.clearLastAutoStarted(); } catch (e) {}
+}
+
 export async function peekNativeLogs(maxItems) {
     const plugin = getCapPlugin('StationTracking');
     if (!IS_NATIVE || !plugin || typeof plugin.peekNativeLogs !== 'function') {
@@ -389,11 +432,13 @@ export async function showStationNotification(title, body, numericId) {
 export async function setBackgroundTrackingCallbacks(cbs) {
     if (!cbs || typeof cbs !== 'object') return;
     _trackingCallbacks = {
-        onLocation: typeof cbs.onLocation === 'function' ? cbs.onLocation : null,
-        onStationAlert: typeof cbs.onStationAlert === 'function' ? cbs.onStationAlert : null,
-        onStationArrival: typeof cbs.onStationArrival === 'function' ? cbs.onStationArrival : null,
-        onDutyCompleted: typeof cbs.onDutyCompleted === 'function' ? cbs.onDutyCompleted : null,
-        onStopped: typeof cbs.onStopped === 'function' ? cbs.onStopped : null
+        onLocation: typeof cbs.onLocation === 'function' ? cbs.onLocation : _trackingCallbacks.onLocation,
+        onStationAlert: typeof cbs.onStationAlert === 'function' ? cbs.onStationAlert : _trackingCallbacks.onStationAlert,
+        onStationArrival: typeof cbs.onStationArrival === 'function' ? cbs.onStationArrival : _trackingCallbacks.onStationArrival,
+        onDutyCompleted: typeof cbs.onDutyCompleted === 'function' ? cbs.onDutyCompleted : _trackingCallbacks.onDutyCompleted,
+        onStopped: typeof cbs.onStopped === 'function' ? cbs.onStopped : _trackingCallbacks.onStopped,
+        onQueueChanged: typeof cbs.onQueueChanged === 'function' ? cbs.onQueueChanged : _trackingCallbacks.onQueueChanged,
+        onDutyAutoStarted: typeof cbs.onDutyAutoStarted === 'function' ? cbs.onDutyAutoStarted : _trackingCallbacks.onDutyAutoStarted
     };
     if (!IS_NATIVE || _trackingListenersBound) return;
     const plugin = getCapPlugin('StationTracking');
@@ -417,6 +462,12 @@ export async function setBackgroundTrackingCallbacks(cbs) {
         });
         plugin.addListener('trackingStopped', function(data) {
             if (_trackingCallbacks.onStopped) _trackingCallbacks.onStopped(data);
+        });
+        plugin.addListener('dutyQueueChanged', function(data) {
+            if (_trackingCallbacks.onQueueChanged) _trackingCallbacks.onQueueChanged(data);
+        });
+        plugin.addListener('dutyAutoStarted', function(data) {
+            if (_trackingCallbacks.onDutyAutoStarted) _trackingCallbacks.onDutyAutoStarted(data);
         });
     } catch (err) {
         _trackingListenersBound = false;
@@ -729,6 +780,12 @@ const nativeApi = {
     getNativeCurrentPosition: getNativeCurrentPosition,
     getTrackingState: getTrackingState,
     clearCompletedDutyFlag: clearCompletedDutyFlag,
+    getDutyQueue: getDutyQueue,
+    setDutyQueue: setDutyQueue,
+    setQueuePrefs: setQueuePrefs,
+    wakeNextDutyNow: wakeNextDutyNow,
+    clearDutyQueueNative: clearDutyQueueNative,
+    clearLastAutoStartedNative: clearLastAutoStartedNative,
     peekNativeLogs: peekNativeLogs,
     ackNativeLogs: ackNativeLogs,
     clearNativeLogs: clearNativeLogs,

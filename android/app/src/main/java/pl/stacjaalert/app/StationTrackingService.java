@@ -680,6 +680,9 @@ public class StationTrackingService extends Service {
             StationTtsSpeaker.warmup(this);
         }
 
+        // Anuluj ewentualne powiadomienie uśpienia kolejki po uruchomieniu pociągu
+        DutyWakeReceiver.cancelScheduledWakeup(this);
+
         // KRYTYCZNE Android 8+: każde wywołanie ContextCompat.startForegroundService() MUSI zakończyć się
         // wywołaniem startForeground() w onStartCommand — nawet przy aktualizacji tej samej obsługi (sameDuty).
         Notification fgNotif = (sameDuty && lastTrackingNotification != null)
@@ -917,6 +920,10 @@ public class StationTrackingService extends Service {
         postDutyCompletedNotification(doneLabel, doneTo, reason);
         StationTrackingPlugin.emitDutyCompletedFromService(doneKey, doneTo, reason);
         stopTrackingAndSelf(false);
+        // Jeśli w Planie zmiany czekają kolejne pociągi -> przejdź w tryb uśpienia (GPS WYŁ.) i zaplanuj budzik
+        if (DutyQueueStore.peekNext(this) != null) {
+            DutyWakeReceiver.scheduleNextWakeup(this, 0L, null);
+        }
     }
 
     private void postDutyCompletedNotification(String lbl, String endSt, String reason) {
@@ -1638,6 +1645,26 @@ public class StationTrackingService extends Service {
             return "1".equals(sv) || "true".equals(sv);
         }
         return false;
+    }
+
+    public static String extractPrimaryTrainDigitsPublic(String trainNumRaw) {
+        return extractPrimaryTrainDigits(trainNumRaw);
+    }
+
+    public static String stripLeadingZerosPublic(String digits) {
+        return stripLeadingZeros(digits);
+    }
+
+    public static String computeParityTwinDigitsPublic(String primaryDigits) {
+        return computeParityTwinDigits(primaryDigits);
+    }
+
+    public static int computeDelayBucketPublic(String trainNumRaw) {
+        return computeDelayBucket(trainNumRaw);
+    }
+
+    public static String normalizeStationNamePublic(String raw) {
+        return normalizeStationName(raw);
     }
 
     private static String extractPrimaryTrainDigits(String trainNumRaw) {

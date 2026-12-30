@@ -12,6 +12,7 @@ const STORAGE_QUEUE_KEY = 'SA_BETA_LOG_QUEUE_V1';
 const STORAGE_ENABLED_KEY = 'SA_CFG_BETA_LOGS_ENABLED';
 const STORAGE_MIN_LEVEL_KEY = 'SA_CFG_BETA_LOGS_MIN_LEVEL';
 const STORAGE_DEBUG_CLIENTS_KEY = 'SA_CFG_BETA_DEBUG_CLIENTS';
+const STORAGE_LAST_NATIVE_ACK_TS_KEY = 'SA_BETA_LOG_LAST_NATIVE_TS';
 
 const MAX_LOCAL_QUEUE = 200;
 const MAX_BATCH_EVENTS = 120;
@@ -205,12 +206,21 @@ export async function flushBetaLogs(reason, forceImmediate) {
         let androidSdk = 0;
         let deviceModel = 'Web Browser';
 
+        let lastAckedNativeTs = 0;
+        try {
+            lastAckedNativeTs = parseInt(localStorage.getItem(STORAGE_LAST_NATIVE_ACK_TS_KEY) || '0', 10) || 0;
+        } catch (e) {}
+
         if (isNative && typeof native.peekNativeLogs === 'function') {
             try {
                 const res = await native.peekNativeLogs(80);
                 if (res && Array.isArray(res.entries)) {
-                    nativeEntries = res.entries;
                     nativeCountTaken = Number(res.count || res.entries.length || 0);
+                    nativeEntries = res.entries.filter(function(item) {
+                        if (!item || typeof item !== 'object') return false;
+                        const ts = Number(item.t) || 0;
+                        return ts === 0 || ts > lastAckedNativeTs;
+                    });
                 }
                 if (res && typeof res.androidSdk === 'number') androidSdk = res.androidSdk;
                 if (res && res.deviceModel) deviceModel = String(res.deviceModel).slice(0, 80);
@@ -223,15 +233,23 @@ export async function flushBetaLogs(reason, forceImmediate) {
         const jsCountTaken = jsEntries.length;
 
         if (nativeEntries.length === 0 && jsEntries.length === 0) {
+            if (isNative && nativeCountTaken > 0 && typeof native.ackNativeLogs === 'function') {
+                await native.ackNativeLogs(nativeCountTaken).catch(function() {});
+            }
             return false;
         }
 
         const minRank = LEVEL_RANK[getEffectiveMinLevel()] || 1;
+        const seenDedup = new Set();
         const merged = nativeEntries.concat(jsEntries)
             .filter(function(item) {
                 if (!item || typeof item !== 'object') return false;
                 const r = LEVEL_RANK[sanitizeLevel(item.l)] || 1;
-                return r >= minRank;
+                if (r < minRank) return false;
+                const dk = String(item.t || 0) + '|' + String(item.s || '') + '|' + String(item.c || '') + '|' + String(item.e || '');
+                if (seenDedup.has(dk)) return false;
+                seenDedup.add(dk);
+                return true;
             })
             .sort(function(a, b) { return (Number(a.t) || 0) - (Number(b.t) || 0); });
 
@@ -301,6 +319,17 @@ export async function flushBetaLogs(reason, forceImmediate) {
 
         await addDoc(collection(stacjaDb, 'beta_logs'), payload);
         _lastFlushMs = Date.now();
+
+        if (nativeEntries.length > 0) {
+            let maxNativeTs = lastAckedNativeTs;
+            for (let i = 0; i < nativeEntries.length; i++) {
+                const nt = Number(nativeEntries[i] && nativeEntries[i].t) || 0;
+                if (nt > maxNativeTs) maxNativeTs = nt;
+            }
+            if (maxNativeTs > lastAckedNativeTs) {
+                try { localStorage.setItem(STORAGE_LAST_NATIVE_ACK_TS_KEY, String(maxNativeTs)); } catch (e) {}
+            }
+        }
 
         if (jsCountTaken > 0) {
             writeLocalQueue(readLocalQueue().slice(jsCountTaken));

@@ -171,6 +171,31 @@
                             <div class="menu-setting-hint">Kliknięcie dowolnej pigułki opóźnienia na trasie również natychmiast przełącza i zapamiętuje ten tryb.</div>
                         </div>
 
+                        <div class="menu-setting-card">
+                            <div class="menu-setting-header">
+                                <span class="material-symbols-outlined icon-sm" style="color: var(--primary);">alarm</span>
+                                <span>Plan zmiany: wybudzenie przed odjazdem</span>
+                            </div>
+                            <div class="menu-segmented-control menu-segmented-3" id="menuQueueLeadControl" role="group" aria-label="Czas wybudzenia przed odjazdem kolejnego pociągu">
+                                <button type="button" class="menu-seg-btn active" data-lead-min="5" onclick="window.setQueueWakeLeadMin(this.dataset.leadMin)" aria-pressed="true">5 min</button>
+                                <button type="button" class="menu-seg-btn" data-lead-min="10" onclick="window.setQueueWakeLeadMin(this.dataset.leadMin)" aria-pressed="false">10 min</button>
+                                <button type="button" class="menu-seg-btn" data-lead-min="15" onclick="window.setQueueWakeLeadMin(this.dataset.leadMin)" aria-pressed="false">15 min</button>
+                            </div>
+                            <div class="menu-setting-hint">Po zakończeniu pociągu GPS zasypia (0% baterii) i wybudza się automatycznie przed odjazdem kolejnego pociągu z planu zmiany.</div>
+                        </div>
+
+                        <div class="menu-setting-card">
+                            <div class="menu-setting-header">
+                                <span class="material-symbols-outlined icon-sm" style="color: var(--open);">bedtime</span>
+                                <span>Dosypianie przy opóźnieniu PLK (≥ 20 min)</span>
+                            </div>
+                            <div class="menu-segmented-control menu-segmented-2" id="menuQueueSmartDelayControl" role="group" aria-label="Inteligentne dosypianie przy dużym opóźnieniu PLK">
+                                <button type="button" class="menu-seg-btn active" data-smart-delay="1" onclick="window.setQueueSmartDelaySleep(this.dataset.smartDelay)" aria-pressed="true">Włączone</button>
+                                <button type="button" class="menu-seg-btn" data-smart-delay="0" onclick="window.setQueueSmartDelaySleep(this.dataset.smartDelay)" aria-pressed="false">Wyłączone</button>
+                            </div>
+                            <div class="menu-setting-hint">Gdy kolejny pociąg ma w PLK ≥ 20 min opóźnienia, automat przesuwa wybudzenie i oszczędza baterię na postoju.</div>
+                        </div>
+
                         <button id="btnResetDefaultSettings" type="button" class="menu-btn menu-btn-secondary" onclick="window.resetDefaultSettings()">
                             <span class="material-symbols-outlined">restart_alt</span> Przywróć ustawienia domyślne
                         </button>
@@ -475,6 +500,28 @@
             </div>
         </div>
 
+        <!-- PLAN ZMIANY: KOLEJKA POCIĄGÓW Z AUTO-UŚPIENIEM I WYBUDZENIEM -->
+        <div id="dutyQueuePanel" class="glass-panel duty-queue-panel" style="display: none;">
+            <div class="duty-queue-head">
+                <div class="duty-queue-title-wrap">
+                    <span class="material-symbols-outlined icon-sm" style="color: var(--primary);">event_repeat</span>
+                    <span>Plan zmiany (<span id="dutyQueueCount">0</span>)</span>
+                </div>
+                <span id="dutyQueueStandbyBadge" class="duty-standby-pill" style="display: none;">Uśpienie</span>
+            </div>
+            <div id="dutyQueueList" class="duty-queue-list"></div>
+            <div class="duty-queue-footer">
+                <button type="button" id="btnStartQueueShift" class="duty-action-btn is-primary-queue" onclick="window.startDutyQueueNow()">
+                    <span class="material-symbols-outlined icon-sm">play_arrow</span>
+                    <span id="btnStartQueueShiftLabel">Rozpocznij 1. pociąg</span>
+                </button>
+                <button type="button" id="btnClearDutyQueue" class="duty-action-btn is-danger" onclick="window.clearDutyQueueUi()">
+                    <span class="material-symbols-outlined icon-sm">delete_sweep</span>
+                    <span>Wyczyść plan</span>
+                </button>
+            </div>
+        </div>
+
         <!-- WIDOK 1: KONFIGURACJA OBSŁUGI POCIĄGU (ekran startowy gdy brak aktywnej obsługi) -->
         <div id="dutySetupPanel" class="controls glass-panel duty-setup-panel">
             <div class="duty-setup-header">
@@ -557,6 +604,10 @@
                     <button type="button" id="btnStartDuty" class="btn-start-duty" onclick="window.startDutyFromConfig()">
                         <span class="material-symbols-outlined">play_arrow</span>
                         <span>Rozpocznij obsługę (GPS + Alarmy)</span>
+                    </button>
+                    <button type="button" id="btnAddToDutyQueue" class="btn-add-to-queue" onclick="window.addDraftToDutyQueue()">
+                        <span class="material-symbols-outlined">playlist_add</span>
+                        <span>Dodaj do planu zmiany (kolejka)</span>
                     </button>
                 </div>
             </div>

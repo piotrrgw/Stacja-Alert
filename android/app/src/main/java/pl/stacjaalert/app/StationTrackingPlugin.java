@@ -24,6 +24,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Mostek Capacitor łączący warstwę webową Stacja Alert z:
@@ -107,6 +109,27 @@ public class StationTrackingPlugin extends Plugin {
         JSObject data = new JSObject();
         data.put("reason", "notification_action");
         inst.notifyListeners("trackingStopped", data);
+    }
+
+    public static void emitDutyQueueChangedFromNative() {
+        StationTrackingPlugin inst = activeInstance;
+        if (inst == null) return;
+        Context ctx = inst.getContext();
+        JSObject data = new JSObject();
+        data.put("queueJson", DutyQueueStore.getQueue(ctx).toString());
+        data.put("wakeLeadMin", DutyQueueStore.getWakeLeadMin(ctx));
+        data.put("smartDelaySleep", DutyQueueStore.isSmartDelaySleepEnabled(ctx));
+        data.put("nextWakeAtMs", DutyQueueStore.getNextWakeAtMs(ctx));
+        data.put("nextWakeDutyId", DutyQueueStore.getNextWakeDutyId(ctx));
+        inst.notifyListeners("dutyQueueChanged", data);
+    }
+
+    public static void emitDutyAutoStartedFromNative(JSONObject duty) {
+        StationTrackingPlugin inst = activeInstance;
+        if (inst == null || duty == null) return;
+        JSObject data = new JSObject();
+        data.put("dutyJson", duty.toString());
+        inst.notifyListeners("dutyAutoStarted", data);
     }
 
     @PluginMethod
@@ -687,6 +710,95 @@ public class StationTrackingPlugin extends Plugin {
         res.put("opened", opened);
         res.put("ignoring", checkIgnoringBattery());
         call.resolve(res);
+    }
+
+    @PluginMethod
+    public void getDutyQueue(PluginCall call) {
+        Context ctx = getContext();
+        JSObject res = new JSObject();
+        res.put("queueJson", DutyQueueStore.getQueue(ctx).toString());
+        res.put("wakeLeadMin", DutyQueueStore.getWakeLeadMin(ctx));
+        res.put("smartDelaySleep", DutyQueueStore.isSmartDelaySleepEnabled(ctx));
+        res.put("nextWakeAtMs", DutyQueueStore.getNextWakeAtMs(ctx));
+        res.put("nextWakeDutyId", DutyQueueStore.getNextWakeDutyId(ctx));
+        JSONObject lastAuto = DutyQueueStore.getLastAutoStarted(ctx);
+        res.put("lastAutoStartedJson", lastAuto != null ? lastAuto.toString() : "");
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void setDutyQueue(PluginCall call) {
+        Context ctx = getContext();
+        String queueJson = call.getString("queueJson", "[]");
+        boolean scheduleStandby = call.getBoolean("scheduleStandby", false);
+        try {
+            JSONArray arr = new JSONArray(queueJson != null ? queueJson : "[]");
+            DutyQueueStore.setQueue(ctx, arr);
+            long wakeAtMs = DutyQueueStore.getNextWakeAtMs(ctx);
+            if (arr.length() == 0) {
+                DutyWakeReceiver.cancelScheduledWakeup(ctx);
+                wakeAtMs = 0L;
+            } else if (!StationTrackingService.isRunning() && (scheduleStandby || wakeAtMs > 0L)) {
+                wakeAtMs = DutyWakeReceiver.scheduleNextWakeup(ctx, 0L, null);
+            }
+            JSObject res = new JSObject();
+            res.put("ok", true);
+            res.put("count", arr.length());
+            res.put("nextWakeAtMs", wakeAtMs);
+            call.resolve(res);
+        } catch (Exception e) {
+            JSObject res = new JSObject();
+            res.put("ok", false);
+            res.put("error", String.valueOf(e.getMessage()));
+            call.resolve(res);
+        }
+    }
+
+    @PluginMethod
+    public void setQueuePrefs(PluginCall call) {
+        Context ctx = getContext();
+        Integer leadMin = call.getInt("wakeLeadMin");
+        Boolean smartDelay = call.getBoolean("smartDelaySleep");
+        if (leadMin != null) {
+            DutyQueueStore.setWakeLeadMin(ctx, leadMin);
+        }
+        if (smartDelay != null) {
+            DutyQueueStore.setSmartDelaySleepEnabled(ctx, smartDelay);
+        }
+        long wakeAtMs = DutyQueueStore.getNextWakeAtMs(ctx);
+        if (!StationTrackingService.isRunning() && wakeAtMs > 0L && DutyQueueStore.peekNext(ctx) != null) {
+            wakeAtMs = DutyWakeReceiver.scheduleNextWakeup(ctx, 0L, null);
+        }
+        JSObject res = new JSObject();
+        res.put("wakeLeadMin", DutyQueueStore.getWakeLeadMin(ctx));
+        res.put("smartDelaySleep", DutyQueueStore.isSmartDelaySleepEnabled(ctx));
+        res.put("nextWakeAtMs", wakeAtMs);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void wakeNextDutyNow(PluginCall call) {
+        Context ctx = getContext();
+        boolean started = DutyWakeReceiver.startNextDutyFromQueue(ctx, false);
+        JSObject res = new JSObject();
+        res.put("started", started);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void clearDutyQueue(PluginCall call) {
+        Context ctx = getContext();
+        DutyQueueStore.clearQueue(ctx);
+        DutyWakeReceiver.cancelScheduledWakeup(ctx);
+        JSObject res = new JSObject();
+        res.put("ok", true);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void clearLastAutoStarted(PluginCall call) {
+        DutyQueueStore.clearLastAutoStarted(getContext());
+        call.resolve();
     }
 
     private boolean checkIgnoringBattery() {
