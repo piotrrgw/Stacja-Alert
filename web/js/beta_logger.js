@@ -23,7 +23,7 @@ const MIN_FLUSH_GAP_MS = 20 * 1000;       // anty-spam między paczkami
 const RETENTION_DAYS = 14;
 
 const LEVEL_RANK = { info: 1, warn: 2, error: 3, fatal: 4 };
-const VALID_CATEGORIES = new Set(['gps', 'alert', 'duty', 'plk', 'tts', 'perm', 'app', 'net', 'ota', 'sys']);
+const VALID_CATEGORIES = new Set(['gps', 'alert', 'duty', 'plk', 'tts', 'perm', 'app', 'net', 'ota', 'sys', 'crash', 'batt']);
 
 const SESSION_ID = 'ses_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
 
@@ -390,13 +390,23 @@ export function initBetaLogger() {
     };
 
     if (typeof document !== 'undefined') {
+        let _bgSinceMs = 0;
         document.addEventListener('visibilitychange', function() {
             if (document.visibilityState === 'visible') {
+                const bgSec = _bgSinceMs > 0 ? Math.round((Date.now() - _bgSinceMs) / 1000) : 0;
+                _bgSinceMs = 0;
+                if (bgSec >= 5) {
+                    logBetaEvent('info', 'app', 'app_foreground', { bgSec: bgSec });
+                }
                 startPeriodicTimer();
                 scheduleDebouncedFlush(3500);
-            } else if (_intervalTimer) {
-                clearInterval(_intervalTimer);
-                _intervalTimer = null;
+            } else {
+                _bgSinceMs = Date.now();
+                logBetaEvent('info', 'app', 'app_background', {});
+                if (_intervalTimer) {
+                    clearInterval(_intervalTimer);
+                    _intervalTimer = null;
+                }
             }
         });
     }

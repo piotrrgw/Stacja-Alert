@@ -235,6 +235,59 @@
         </div>
     </div>
 
+    <!-- Modal Edycji Pociągu w Planie Zmiany (Koszyk) -->
+    <div id="dutyQueueEditModal" class="menu-overlay" style="display:none; justify-content:center; align-items:flex-start; padding: 20px 12px; overflow-y: auto;">
+        <div class="glass-modal" style="width:100%; max-width:500px; padding:22px; margin: auto;">
+            <h3 style="margin-top:0; color:var(--primary); border-bottom:2px solid var(--glass-border); padding-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+                <span style="display:flex; align-items:center; gap:8px;">
+                    <span class="material-symbols-outlined">edit_calendar</span> Edytuj pociąg w planie
+                </span>
+                <button type="button" style="background:none; border:none; cursor:pointer; color:var(--text-muted); display:flex; min-width:44px; min-height:44px; align-items:center; justify-content:center;" onclick="window.closeDutyQueueEditModal()" aria-label="Zamknij">
+                    <span class="material-symbols-outlined icon-lg">close</span>
+                </button>
+            </h3>
+            <div id="dqEditTrainTitle" style="font-weight:800; font-size:0.98rem; color:var(--text); margin-bottom:14px;"></div>
+
+            <div class="duty-select-group" style="margin-bottom:12px;">
+                <label class="duty-select-label">
+                    <span class="material-symbols-outlined icon-sm" style="color:var(--primary);">calendar_today</span>
+                    <span>Dzień odjazdu:</span>
+                </label>
+                <div class="menu-segmented-control menu-segmented-2" id="dqEditDayControl" role="group" aria-label="Wybór dnia odjazdu">
+                    <button type="button" class="menu-seg-btn active" data-day-offset="0" onclick="window.setDutyQueueEditDay(0)" aria-pressed="true" id="dqEditDayTodayBtn">Dziś</button>
+                    <button type="button" class="menu-seg-btn" data-day-offset="1" onclick="window.setDutyQueueEditDay(1)" aria-pressed="false" id="dqEditDayTomorrowBtn">Jutro</button>
+                </div>
+            </div>
+
+            <div class="duty-select-group" style="margin-bottom:12px;">
+                <label for="dqEditFromStation" class="duty-select-label">
+                    <span class="material-symbols-outlined icon-sm" style="color:var(--open);">trip_origin</span>
+                    <span>Obsługuję <strong>OD</strong> stacji:</span>
+                </label>
+                <select id="dqEditFromStation" class="duty-station-select" onchange="window.onDutyQueueEditFromChanged()"></select>
+            </div>
+
+            <div class="duty-select-group" style="margin-bottom:12px;">
+                <label for="dqEditToStation" class="duty-select-label">
+                    <span class="material-symbols-outlined icon-sm" style="color:var(--closed);">flag</span>
+                    <span>Obsługuję <strong>DO</strong> stacji:</span>
+                </label>
+                <select id="dqEditToStation" class="duty-station-select" onchange="window.updateDutyQueueEditPreview()"></select>
+            </div>
+
+            <div id="dqEditPreviewHint" class="duty-range-meta-hint" style="margin-bottom:16px;"></div>
+
+            <div style="display:flex; gap:10px;">
+                <button type="button" class="btn-sync" style="margin:0; flex:1;" onclick="window.saveDutyQueueEdit()">
+                    <span class="material-symbols-outlined icon-sm">save</span> Zapisz zmiany
+                </button>
+                <button type="button" class="btn-sync" style="margin:0; background:var(--secondary); color:#fff; flex:0 0 auto; padding:12px 16px;" onclick="window.closeDutyQueueEditModal()">
+                    Anuluj
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal Uprawnień i Gotowości Krytycznej -->
     <div id="permissionsModal" class="menu-overlay" style="display:none; justify-content:center; align-items:flex-start; padding: 20px 12px; overflow-y: auto;">
         <div class="glass-modal" style="width:100%; max-width:540px; padding:22px; margin: auto;">
@@ -493,6 +546,10 @@
                     <span class="material-symbols-outlined icon-sm">unfold_more</span>
                     <span id="btnToggleFullRouteLabel">Pokaż pełną trasę</span>
                 </button>
+                <button type="button" id="btnAddNextDutyMidShift" class="duty-action-btn is-secondary" onclick="window.toggleMidShiftSetupPanel()">
+                    <span class="material-symbols-outlined icon-sm">playlist_add</span>
+                    <span>Dodaj następny</span>
+                </button>
                 <button type="button" id="btnEndDutyNow" class="duty-action-btn is-danger" onclick="window.endActiveDutyManually()">
                     <span class="material-symbols-outlined icon-sm">stop_circle</span>
                     <span>Zakończ obsługę</span>
@@ -507,7 +564,12 @@
                     <span class="material-symbols-outlined icon-sm" style="color: var(--primary);">event_repeat</span>
                     <span>Plan zmiany (<span id="dutyQueueCount">0</span>)</span>
                 </div>
-                <span id="dutyQueueStandbyBadge" class="duty-standby-pill" style="display: none;">Uśpienie</span>
+                <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span id="dutyQueueStandbyBadge" class="duty-standby-pill" style="display: none;">Uśpienie</span>
+                    <button type="button" id="btnToggleAddQueuedTrain" class="duty-queue-add-pill" style="display: none;" onclick="window.toggleMidShiftSetupPanel()">
+                        <span class="material-symbols-outlined" style="font-size:16px;">add</span> Dodaj
+                    </button>
+                </div>
             </div>
             <div id="dutyQueueList" class="duty-queue-list"></div>
             <div class="duty-queue-footer">
@@ -582,6 +644,17 @@
                 <!-- WYBÓR ODCINKA OBSŁUGI: STACJA OD -> STACJA DO -->
                 <div id="dutyStationRangeBox" class="duty-range-box" style="display: none;">
                     <div id="dutySelectedTrainSummary" class="duty-train-summary"></div>
+
+                    <div class="duty-select-group">
+                        <label class="duty-select-label">
+                            <span class="material-symbols-outlined icon-sm" style="color: var(--primary);">calendar_today</span>
+                            <span>Dzień odjazdu (dla Planu zmiany):</span>
+                        </label>
+                        <div class="menu-segmented-control menu-segmented-2" id="dutyConfigDayControl" role="group" aria-label="Wybór dnia odjazdu pociągu">
+                            <button type="button" class="menu-seg-btn active" data-day-offset="0" onclick="window.setDutyConfigDay(0)" aria-pressed="true" id="dutyConfigDayTodayBtn">Dziś</button>
+                            <button type="button" class="menu-seg-btn" data-day-offset="1" onclick="window.setDutyConfigDay(1)" aria-pressed="false" id="dutyConfigDayTomorrowBtn">Jutro</button>
+                        </div>
+                    </div>
 
                     <div class="duty-select-group">
                         <label for="dutyFromStation" class="duty-select-label">

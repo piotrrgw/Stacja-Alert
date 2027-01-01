@@ -3271,6 +3271,9 @@ window.checkDbVersion = async function(forceFresh = false) {
         if (saRes.status === 'fulfilled' && saRes.value && saRes.value.exists()) {
             saCfg = saRes.value.data() || {};
             localStorage.setItem('SA_CFG_TELEMETRY_DISABLED', saCfg.disableTelemetry === true ? 'true' : 'false');
+            localStorage.setItem('SA_CFG_MIN_APP_BUILD', String(Math.max(0, parseInt(saCfg.minAppBuild || '0', 10) || 0)));
+            localStorage.setItem('SA_CFG_MIN_APP_VERSION', String(saCfg.minAppVersion || ''));
+            localStorage.setItem('SA_CFG_MIN_APP_MESSAGE', String(saCfg.minAppMessage || ''));
             if (window.StacjaBetaLog && typeof window.StacjaBetaLog.applyConfig === 'function') {
                 window.StacjaBetaLog.applyConfig(saCfg);
             }
@@ -3280,7 +3283,12 @@ window.checkDbVersion = async function(forceFresh = false) {
         } else {
             try {
                 const cachedSaAnns = JSON.parse(localStorage.getItem('SA_ANNOUNCEMENTS_CACHE') || '[]');
-                if (Array.isArray(cachedSaAnns)) saCfg = { announcements: cachedSaAnns };
+                saCfg = {
+                    announcements: Array.isArray(cachedSaAnns) ? cachedSaAnns : [],
+                    minAppBuild: parseInt(localStorage.getItem('SA_CFG_MIN_APP_BUILD') || '0', 10) || 0,
+                    minAppVersion: localStorage.getItem('SA_CFG_MIN_APP_VERSION') || '',
+                    minAppMessage: localStorage.getItem('SA_CFG_MIN_APP_MESSAGE') || ''
+                };
             } catch (e) {}
         }
 
@@ -3294,6 +3302,38 @@ window.checkDbVersion = async function(forceFresh = false) {
                 '\x3Cbutton class="btn-sync" onclick="window.location.reload(true)" style="max-width: 300px; margin-top: 30px;"\x3ESpróbuj ponownie\x3C/button\x3E' +
             '\x3C/div\x3E';
             return null;
+        }
+
+        // Zdalna blokada przestarzałych wersji aplikacji (minAppBuild z stacja-alert/system/config)
+        // Dla bezpieczeństwa kolejowego: jeśli trwa aktywna obsługa pociągu, nie przerywamy alarmów w trasie —
+        // blokada uaktywni się natychmiast po zakończeniu obsługi (a w trasie widać baner aktualizacji).
+        const reqMinBuild = saCfg ? (parseInt(saCfg.minAppBuild || '0', 10) || 0) : 0;
+        const curAppBuild = parseInt(window.APP_BUILD || '1', 10) || 1;
+        if (reqMinBuild > 0 && curAppBuild < reqMinBuild) {
+            const hasRunningDuty = Boolean(typeof window.getActiveDuty === 'function' && window.getActiveDuty());
+            const minVerLbl = saCfg.minAppVersion ? (' (' + escapeHTML(saCfg.minAppVersion) + ')') : (' (build ' + reqMinBuild + '+)');
+            const minMsgText = escapeHTML(saCfg.minAppMessage || 'Ta wersja aplikacji Stacja Alert jest nieaktualna i została wyłączona. Pobierz najnowszą wersję, aby korzystać z alarmów stacyjnych.');
+            if (window.StacjaBetaLog && typeof window.StacjaBetaLog.log === 'function') {
+                window.StacjaBetaLog.log('warn', 'app', 'app_version_blocked', { curBuild: curAppBuild, minBuild: reqMinBuild, inDuty: hasRunningDuty });
+            }
+            if (!hasRunningDuty) {
+                document.body.innerHTML = '\x3Cdiv style="display:flex; flex-direction:column; justify-content:center; align-items:center; min-height:100vh; text-align:center; padding: 28px; background: var(--bg-gradient); color: var(--text); box-sizing:border-box;"\x3E' +
+                    '\x3Cspan class="material-symbols-outlined" style="font-size: 4.5rem; color: #f59e0b; margin-bottom: 16px;"\x3Esystem_update\x3C/span\x3E' +
+                    '\x3Ch1 style="color: var(--text-main); margin:0 0 10px 0; font-size:1.5rem;"\x3EWymagana aktualizacja' + minVerLbl + '\x3C/h1\x3E' +
+                    '\x3Cp style="color: var(--text-muted); font-size: 1rem; line-height: 1.55; max-width: 460px; margin: 0 0 24px 0;"\x3E' + minMsgText + '\x3C/p\x3E' +
+                    '\x3Cbutton type="button" class="btn-sync" style="max-width: 320px; margin-bottom: 12px; background: linear-gradient(135deg, #10b981, #059669);" onclick="if(typeof window.checkAndUpdateApp===\'function\'){window.checkAndUpdateApp({force:true, triggerBtn:this});}else{window.open(\'https://stacja-alert.web.app\',\'_blank\');}"\x3E' +
+                        '\x3Cspan class="material-symbols-outlined"\x3Edownload\x3C/span\x3E Pobierz najnowszą wersję\x3C/button\x3E' +
+                    '\x3Ca href="https://stacja-alert.web.app" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-weight: 700; font-size: 0.9rem; margin-top: 6px;"\x3EOtwórz stronę pobierania (stacja-alert.web.app)\x3C/a\x3E' +
+                '\x3C/div\x3E';
+                return null;
+            } else {
+                const updBanner = document.getElementById('updateBanner');
+                const updText = document.getElementById('updateBannerText');
+                if (updBanner && updText) {
+                    updText.textContent = 'Wymagana aktualizacja' + (saCfg.minAppVersion ? (' ' + saCfg.minAppVersion) : '') + ' po zakończeniu bieżącej obsługi — kliknij, aby pobrać.';
+                    updBanner.style.display = 'flex';
+                }
+            }
         }
 
         let data = null;
@@ -4045,7 +4085,9 @@ window.populateDutyStationSelectors = (pociag, bestMatch) => {
         stacjeArray: stacjeArray,
         absTimes: absTimes,
         baseOriginDate: baseOriginDate,
-        operatingDate: operatingDate
+        operatingDate: operatingDate,
+        dayOffset: 0,
+        chainedFromPrev: false
     };
 
     if (sumEl) {
@@ -4071,13 +4113,81 @@ window.populateDutyStationSelectors = (pociag, bestMatch) => {
         opt.textContent = name + (dep ? (' (odj. ' + dep + ')') : '');
         fromSel.appendChild(opt);
     }
-    fromSel.value = '0';
-    window.onDutyFromStationChanged(stacjeArray.length - 1);
+
+    // Inteligentny łańcuch DO(poprzedni) -> OD(następny) + sugestia stacji bazowej zmiany jako DO!
+    const normSt = function(raw) {
+        if (typeof window.normalizeCanonicalStationName === 'function') return window.normalizeCanonicalStationName(raw);
+        return String(raw || '').trim().toUpperCase();
+    };
+    const existingQueue = (typeof window.getDutyQueue === 'function') ? window.getDutyQueue() : [];
+    const curActiveDuty = (typeof window.getActiveDuty === 'function') ? window.getActiveDuty() : null;
+    const prevDutyRef = existingQueue.length > 0 ? existingQueue[existingQueue.length - 1] : curActiveDuty;
+    const firstDutyRef = curActiveDuty || (existingQueue.length > 0 ? existingQueue[0] : null);
+
+    let suggestedFromIdx = 0;
+    let suggestedToIdx = stacjeArray.length - 1;
+    let chainedFromPrev = false;
+
+    if (prevDutyRef && prevDutyRef.toStation) {
+        const targetPrevTo = normSt(prevDutyRef.toStation);
+        for (let i = 0; i < stacjeArray.length - 1; i++) {
+            const st = stacjeArray[i];
+            const nm = String(typeof st === 'string' ? st : (st && st.nazwa ? st.nazwa : '')).trim();
+            if (normSt(nm) === targetPrevTo) {
+                suggestedFromIdx = i;
+                chainedFromPrev = true;
+                break;
+            }
+        }
+    }
+    if (chainedFromPrev && firstDutyRef && firstDutyRef.fromStation) {
+        const targetHome = normSt(firstDutyRef.fromStation);
+        for (let j = suggestedFromIdx + 1; j < stacjeArray.length; j++) {
+            const st = stacjeArray[j];
+            const nm = String(typeof st === 'string' ? st : (st && st.nazwa ? st.nazwa : '')).trim();
+            if (normSt(nm) === targetHome) {
+                suggestedToIdx = j;
+                break;
+            }
+        }
+    }
+
+    window._dutyConfigDraft.chainedFromPrev = chainedFromPrev;
+    fromSel.value = String(suggestedFromIdx);
+    window.onDutyFromStationChanged(suggestedToIdx);
+
+    // Ustaw przełącznik Dziś / Jutro (domyślnie Jutro jeśli godzina odjazdu z OD już minęła > 15 min temu)
+    const nowDt = new Date();
+    const todayMid = new Date(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate(), 0, 0, 0, 0);
+    const tomMid = new Date(todayMid.getTime() + 24 * 60 * 60 * 1000);
+    const fmtDDMM = function(d) {
+        return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
+    };
+    const cfgTodayBtn = document.getElementById('dutyConfigDayTodayBtn');
+    const cfgTomBtn = document.getElementById('dutyConfigDayTomorrowBtn');
+    if (cfgTodayBtn) cfgTodayBtn.textContent = 'Dziś (' + fmtDDMM(todayMid) + ')';
+    if (cfgTomBtn) cfgTomBtn.textContent = 'Jutro (' + fmtDDMM(tomMid) + ')';
+
+    let autoDayOff = 0;
+    const selFromAbs = absTimes && absTimes[suggestedFromIdx];
+    const selFromMin = selFromAbs ? (selFromAbs.dep !== null ? selFromAbs.dep : selFromAbs.arr) : null;
+    if (selFromMin !== null) {
+        const todayDepMs = todayMid.getTime() + (selFromMin * 60 * 1000);
+        if (todayDepMs < (Date.now() - 15 * 60 * 1000)) {
+            autoDayOff = 1;
+        } else if (prevDutyRef && prevDutyRef.plannedDepartureMs && prevDutyRef.plannedDepartureMs >= tomMid.getTime()) {
+            autoDayOff = 1;
+        }
+    }
+    if (typeof window.setDutyConfigDay === 'function') {
+        window.setDutyConfigDay(autoDayOff);
+    }
+
     rangeBox.style.display = 'flex';
 
-    // Nieblokujące podpowiedzenie najbliższej stacji OD z GPS (jeśli jesteśmy w pobliżu trasy <= 15 km)
+    // Nieblokujące podpowiedzenie najbliższej stacji OD z GPS — TYLKO dla 1. pociągu (gdy nie dobrano łańcuchem z poprzedniego!)
     const native = window.StacjaNative || window.AkbNative;
-    if (native && native.isNative && typeof native.getNativeCurrentPosition === 'function' && Array.isArray(window._cachedStationList) && window._cachedStationList.length > 0) {
+    if (!chainedFromPrev && existingQueue.length === 0 && !curActiveDuty && native && native.isNative && typeof native.getNativeCurrentPosition === 'function' && Array.isArray(window._cachedStationList) && window._cachedStationList.length > 0) {
         const draftRef = window._dutyConfigDraft;
         native.getNativeCurrentPosition({ enableHighAccuracy: false, timeoutMs: 2800, maximumAgeMs: 120000 }).then((pos) => {
             if (!pos || !pos.coords || window._dutyConfigDraft !== draftRef) return;
@@ -4104,6 +4214,26 @@ window.populateDutyStationSelectors = (pociag, bestMatch) => {
                 window.onDutyFromStationChanged();
             }
         }).catch(() => {});
+    }
+};
+
+window.setDutyConfigDay = (offset) => {
+    const off = (parseInt(String(offset || '0'), 10) === 1) ? 1 : 0;
+    if (window._dutyConfigDraft) {
+        window._dutyConfigDraft.dayOffset = off;
+    }
+    const ctrl = document.getElementById('dutyConfigDayControl');
+    if (ctrl) {
+        const btns = ctrl.querySelectorAll('.menu-seg-btn');
+        for (let i = 0; i < btns.length; i++) {
+            const b = btns[i];
+            const isAct = parseInt(b.dataset.dayOffset || '0', 10) === off;
+            b.classList.toggle('active', isAct);
+            b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        }
+    }
+    if (typeof window.onDutyToStationChanged === 'function') {
+        window.onDutyToStationChanged();
     }
 };
 
@@ -4424,19 +4554,35 @@ window.buildQueuedDutyFromDraft = () => {
     const toArrStr = (toObj && typeof toObj === 'object' && (toObj.przyjazd || toObj.odjazd)) ? String(toObj.przyjazd || toObj.odjazd).trim() : '';
 
     let plannedDepartureMs = 0;
+    let plannedArrivalAtFromMs = 0;
     let plannedArrivalMs = 0;
-    if (draft.baseOriginDate instanceof Date && !isNaN(draft.baseOriginDate.getTime())) {
-        const midnight = new Date(draft.baseOriginDate.getFullYear(), draft.baseOriginDate.getMonth(), draft.baseOriginDate.getDate(), 0, 0, 0, 0);
-        const fromAbs = draft.absTimes && draft.absTimes[fromIdx];
-        const fromAbsMin = fromAbs ? (fromAbs.dep !== null ? fromAbs.dep : fromAbs.arr) : null;
-        if (fromAbsMin !== null) {
-            plannedDepartureMs = midnight.getTime() + (fromAbsMin * 60 * 1000);
-        }
-        const toAbs = draft.absTimes && draft.absTimes[toIdx];
-        const toAbsMin = toAbs ? (toAbs.arr !== null ? toAbs.arr : toAbs.dep) : null;
-        if (toAbsMin !== null) {
-            plannedArrivalMs = midnight.getTime() + (toAbsMin * 60 * 1000);
-        }
+    const nowDt = new Date();
+    const dayOff = (draft && draft.dayOffset === 1) ? 1 : 0;
+    const baseMidnight = new Date(nowDt.getFullYear(), nowDt.getMonth(), nowDt.getDate() + dayOff, 0, 0, 0, 0);
+    let resolvedOpDate = getLocalYYYYMMDD(baseMidnight);
+
+    const fromAbs = draft.absTimes && draft.absTimes[fromIdx];
+    const fromDepMin = fromAbs ? (fromAbs.dep !== null ? fromAbs.dep : fromAbs.arr) : null;
+    const fromArrMin = fromAbs ? (fromAbs.arr !== null ? fromAbs.arr : fromAbs.dep) : null;
+    if (fromDepMin !== null) {
+        plannedDepartureMs = baseMidnight.getTime() + (fromDepMin * 60 * 1000);
+    }
+    if (fromArrMin !== null) {
+        plannedArrivalAtFromMs = baseMidnight.getTime() + (fromArrMin * 60 * 1000);
+    }
+    const toAbs = draft.absTimes && draft.absTimes[toIdx];
+    const toAbsMin = toAbs ? (toAbs.arr !== null ? toAbs.arr : toAbs.dep) : null;
+    if (toAbsMin !== null) {
+        plannedArrivalMs = baseMidnight.getTime() + (toAbsMin * 60 * 1000);
+    }
+    // Dodatkowa ochrona: jeśli użytkownik zostawił Dziś dla pociągu wyraźnie z przeszłości (> 15 min), przesuń na jutro
+    const nowMs = Date.now();
+    if (dayOff === 0 && plannedDepartureMs > 0 && plannedDepartureMs < (nowMs - 15 * 60 * 1000)) {
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        plannedDepartureMs += DAY_MS;
+        if (plannedArrivalAtFromMs > 0) plannedArrivalAtFromMs += DAY_MS;
+        if (plannedArrivalMs > 0) plannedArrivalMs += DAY_MS;
+        resolvedOpDate = getLocalYYYYMMDD(new Date(plannedDepartureMs));
     }
 
     const stopsPayload = [];
@@ -4495,13 +4641,14 @@ window.buildQueuedDutyFromDraft = () => {
         trainName: trainName,
         trainKey: trainNum + '_' + fromIdx + '_' + toIdx,
         trainLabel: trainName ? (trainName + ' ' + trainNum) : ('Pociąg ' + trainNum),
-        operatingDate: draft.operatingDate || '',
+        operatingDate: resolvedOpDate,
         fromStation: fromName,
         toStation: toName,
         fromIdx: fromIdx,
         toIdx: toIdx,
         toStationIsTerminal: (toIdx === draft.stacjeArray.length - 1),
         plannedDepartureMs: plannedDepartureMs,
+        plannedArrivalAtFromMs: plannedArrivalAtFromMs,
         plannedDepStr: fromDepStr,
         toStationPlannedArrivalMs: plannedArrivalMs,
         toStationPlannedArrStr: toArrStr,
@@ -4546,9 +4693,47 @@ window.addDraftToDutyQueue = async () => {
         }
     }
     window.renderDutyQueuePanel();
+    if (window.StacjaBetaLog && typeof window.StacjaBetaLog.log === 'function') {
+        window.StacjaBetaLog.log('info', 'duty', 'queue_add', {
+            train: item.trainNumber,
+            from: item.fromStation,
+            to: item.toStation,
+            fromIdx: item.fromIdx,
+            qLen: queue.length
+        });
+    }
+    // Wyczyść pole wyszukiwania po dodaniu do koszyka, aby błyskawicznie wpisać kolejny pociąg
+    const trIn = document.getElementById('trainInput');
+    const trNmIn = document.getElementById('trainNameInput');
+    if (trIn) {
+        trIn.value = '';
+        trIn.placeholder = 'Kolejny pociąg z: ' + item.toStation + '...';
+    }
+    if (trNmIn) trNmIn.value = '';
+    const rangeBoxEl = document.getElementById('dutyStationRangeBox');
+    if (rangeBoxEl) rangeBoxEl.style.display = 'none';
+    if (hasActive) {
+        const setupPanel = document.getElementById('dutySetupPanel');
+        if (setupPanel) setupPanel.style.display = 'none';
+    }
     const toastMsg = 'Dodano do planu zmiany: ' + item.trainLabel + ' (' + item.fromStation + ' \u2192 ' + item.toStation + ')';
     if (native && typeof native.showToast === 'function') {
         native.showToast(toastMsg, 3200);
+    }
+};
+
+window.toggleMidShiftSetupPanel = () => {
+    const setupPanel = document.getElementById('dutySetupPanel');
+    if (!setupPanel) return;
+    const isHidden = setupPanel.style.display === 'none';
+    setupPanel.style.display = isHidden ? 'block' : 'none';
+    if (isHidden) {
+        const trIn = document.getElementById('trainInput');
+        if (trIn) {
+            trIn.value = '';
+            try { trIn.focus(); } catch (e) {}
+        }
+        setupPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 };
 
@@ -4702,6 +4887,10 @@ window.renderDutyQueuePanel = () => {
     if (startBtn) {
         startBtn.style.display = hasActive ? 'none' : 'inline-flex';
     }
+    const addMidBtn = document.getElementById('btnToggleAddQueuedTrain');
+    if (addMidBtn) {
+        addMidBtn.style.display = hasActive ? 'inline-flex' : 'none';
+    }
     if (startLbl) {
         startLbl.textContent = (wakeAtMs > Date.now()) ? 'Wybudź 1. pociąg teraz' : 'Rozpocznij 1. pociąg';
     }
@@ -4710,12 +4899,15 @@ window.renderDutyQueuePanel = () => {
     for (let i = 0; i < queue.length; i++) {
         const q = queue[i];
         if (!q) continue;
+        let dateBadge = '';
         let wakeHint = '';
         if (q.plannedDepartureMs && q.plannedDepartureMs > 0) {
+            const dDep = new Date(q.plannedDepartureMs);
+            dateBadge = String(dDep.getDate()).padStart(2, '0') + '.' + String(dDep.getMonth() + 1).padStart(2, '0') + ' ';
             const dW = new Date(q.plannedDepartureMs - leadMin * 60000);
             wakeHint = ' \u2022 wybudz. ' + String(dW.getHours()).padStart(2, '0') + ':' + String(dW.getMinutes()).padStart(2, '0');
         }
-        const timeRange = (q.plannedDepStr ? ('odj. ' + q.plannedDepStr) : '') +
+        const timeRange = (q.plannedDepStr ? (dateBadge + 'odj. ' + q.plannedDepStr) : '') +
             (q.toStationPlannedArrStr ? ((q.plannedDepStr ? ' \u2192 przyj. ' : 'przyj. ') + q.toStationPlannedArrStr) : '');
         html += '\x3Cdiv class="duty-queue-item"\x3E' +
             '\x3Cdiv class="duty-queue-item-info"\x3E' +
@@ -4725,11 +4917,325 @@ window.renderDutyQueuePanel = () => {
             '\x3C/div\x3E' +
             '\x3Cdiv class="duty-queue-item-actions"\x3E' +
                 (!hasActive ? ('\x3Cbutton type="button" class="duty-queue-icon-btn is-play" data-queue-id="' + escapeHTML(q.id) + '" onclick="window.startQueuedDutyById(this.dataset.queueId)" title="Uruchom ten pociąg teraz" aria-label="Uruchom teraz"\x3E\x3Cspan class="material-symbols-outlined icon-sm"\x3Eplay_arrow\x3C/span\x3E\x3C/button\x3E') : '') +
+                '\x3Cbutton type="button" class="duty-queue-icon-btn is-edit" data-queue-id="' + escapeHTML(q.id) + '" onclick="window.openDutyQueueEditModal(this.dataset.queueId)" title="Edytuj odcinek lub dzień" aria-label="Edytuj"\x3E\x3Cspan class="material-symbols-outlined icon-sm"\x3Eedit\x3C/span\x3E\x3C/button\x3E' +
                 '\x3Cbutton type="button" class="duty-queue-icon-btn is-del" data-queue-id="' + escapeHTML(q.id) + '" onclick="window.removeDutyFromQueue(this.dataset.queueId)" title="Usuń z planu zmiany" aria-label="Usuń z planu"\x3E\x3Cspan class="material-symbols-outlined icon-sm"\x3Eclose\x3C/span\x3E\x3C/button\x3E' +
             '\x3C/div\x3E' +
         '\x3C/div\x3E';
     }
     listEl.innerHTML = html;
+};
+
+// =============================================================================
+// EDYCJA POZYCJI W PLANIE ZMIANY (KOSZYK POCIĄGÓW)
+// =============================================================================
+window._dqEditCtx = null;
+
+function _findTrainObjForQueueEdit(trainNum) {
+    const clean = String(trainNum || '').trim();
+    if (!clean || !Array.isArray(pociagiData)) return null;
+    for (let i = 0; i < pociagiData.length; i++) {
+        const p = pociagiData[i];
+        if (p && String(p.numer || '').trim() === clean) return p;
+    }
+    const digits = clean.split('/')[0].trim();
+    for (let i = 0; i < pociagiData.length; i++) {
+        const p = pociagiData[i];
+        if (p && String(p.numer || '').trim().split('/')[0].trim() === digits) return p;
+    }
+    return null;
+}
+
+window.openDutyQueueEditModal = (queueId) => {
+    const queue = window.getDutyQueue();
+    const item = queue.find(function(q) { return q && q.id === queueId; });
+    if (!item) return;
+
+    const modal = document.getElementById('dutyQueueEditModal');
+    const titleEl = document.getElementById('dqEditTrainTitle');
+    const fromSel = document.getElementById('dqEditFromStation');
+    const todayBtn = document.getElementById('dqEditDayTodayBtn');
+    const tomBtn = document.getElementById('dqEditDayTomorrowBtn');
+    if (!modal || !fromSel) return;
+
+    const trainObj = _findTrainObjForQueueEdit(item.trainNumber || item.trainNum);
+    let stacjeArray = (trainObj && Array.isArray(trainObj.stacje) && trainObj.stacje.length >= 2)
+        ? trainObj.stacje
+        : (Array.isArray(item.stops) ? item.stops.map(function(s) {
+            return { nazwa: s.name, przyjazd: s.planTime || '', odjazd: s.planTime || '' };
+        }) : []);
+
+    if (stacjeArray.length < 2) {
+        alert('Brak pełnej listy stacji dla tego pociągu.');
+        return;
+    }
+
+    const absTimes = (typeof computeTrainAbsTimes === 'function')
+        ? computeTrainAbsTimes(stacjeArray)
+        : stacjeArray.map(function(s) {
+            const tStr = String((s && (s.odjazd || s.przyjazd)) || '').trim();
+            const m = /^(\d{1,2}):(\d{2})$/.exec(tStr);
+            const mins = m ? (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) : null;
+            return { arr: mins, dep: mins };
+        });
+
+    const nowDate = new Date();
+    const todayMidnight = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), 0, 0, 0, 0);
+    const tomorrowMidnight = new Date(todayMidnight.getTime() + 24 * 60 * 60 * 1000);
+    const fmtDDMM = function(d) {
+        return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
+    };
+    if (todayBtn) todayBtn.textContent = 'Dziś (' + fmtDDMM(todayMidnight) + ')';
+    if (tomBtn) tomBtn.textContent = 'Jutro (' + fmtDDMM(tomorrowMidnight) + ')';
+
+    let dayOffset = 0;
+    if (item.plannedDepartureMs && item.plannedDepartureMs >= tomorrowMidnight.getTime()) {
+        dayOffset = 1;
+    }
+
+    // Dopasuj obecne indeksy OD i DO po nazwie stacji
+    const findIdxByName = function(targetName, fallbackIdx) {
+        const canon = String(targetName || '').trim().toUpperCase();
+        for (let i = 0; i < stacjeArray.length; i++) {
+            const nm = String(typeof stacjeArray[i] === 'string' ? stacjeArray[i] : (stacjeArray[i] && stacjeArray[i].nazwa ? stacjeArray[i].nazwa : '')).trim().toUpperCase();
+            if (nm === canon) return i;
+        }
+        return fallbackIdx;
+    };
+    const curFromIdx = Math.max(0, Math.min(stacjeArray.length - 2, findIdxByName(item.fromStation, item.fromIdx || 0)));
+    const curToIdx = Math.max(curFromIdx + 1, Math.min(stacjeArray.length - 1, findIdxByName(item.toStation, item.toIdx || (stacjeArray.length - 1))));
+
+    window._dqEditCtx = {
+        queueId: item.id,
+        item: item,
+        trainObj: trainObj,
+        stacjeArray: stacjeArray,
+        absTimes: absTimes,
+        dayOffset: dayOffset
+    };
+
+    if (titleEl) {
+        titleEl.textContent = item.trainLabel || ('Pociąg ' + item.trainNumber);
+    }
+
+    fromSel.innerHTML = '';
+    for (let i = 0; i < stacjeArray.length - 1; i++) {
+        const st = stacjeArray[i];
+        const nm = String(typeof st === 'string' ? st : (st && st.nazwa ? st.nazwa : '')).trim();
+        const dep = (st && typeof st === 'object' && (st.odjazd || st.przyjazd)) ? (st.odjazd || st.przyjazd) : '';
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = nm + (dep ? (' (odj. ' + dep + ')') : '');
+        fromSel.appendChild(opt);
+    }
+    fromSel.value = String(curFromIdx);
+
+    window.setDutyQueueEditDay(dayOffset);
+    window.onDutyQueueEditFromChanged(curToIdx);
+
+    modal.style.display = 'flex';
+    setTimeout(function() { modal.classList.add('active'); }, 10);
+};
+
+window.closeDutyQueueEditModal = () => {
+    const modal = document.getElementById('dutyQueueEditModal');
+    if (modal) {
+        modal.classList.remove('active');
+        setTimeout(function() { modal.style.display = 'none'; }, 180);
+    }
+    window._dqEditCtx = null;
+};
+
+window.setDutyQueueEditDay = (offset) => {
+    if (!window._dqEditCtx) return;
+    const off = (parseInt(String(offset || '0'), 10) === 1) ? 1 : 0;
+    window._dqEditCtx.dayOffset = off;
+    const ctrl = document.getElementById('dqEditDayControl');
+    if (ctrl) {
+        const btns = ctrl.querySelectorAll('.menu-seg-btn');
+        for (let i = 0; i < btns.length; i++) {
+            const b = btns[i];
+            const isAct = parseInt(b.dataset.dayOffset || '0', 10) === off;
+            b.classList.toggle('active', isAct);
+            b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        }
+    }
+    window.updateDutyQueueEditPreview();
+};
+
+window.onDutyQueueEditFromChanged = (preferredToIdx) => {
+    const ctx = window._dqEditCtx;
+    const fromSel = document.getElementById('dqEditFromStation');
+    const toSel = document.getElementById('dqEditToStation');
+    if (!ctx || !fromSel || !toSel) return;
+
+    const fromIdx = Math.max(0, parseInt(fromSel.value || '0', 10) || 0);
+    const prevTo = (typeof preferredToIdx === 'number') ? preferredToIdx : parseInt(toSel.value || '-1', 10);
+    const stacjeArray = ctx.stacjeArray;
+
+    toSel.innerHTML = '';
+    for (let i = fromIdx + 1; i < stacjeArray.length; i++) {
+        const st = stacjeArray[i];
+        const nm = String(typeof st === 'string' ? st : (st && st.nazwa ? st.nazwa : '')).trim();
+        const arr = (st && typeof st === 'object' && (st.przyjazd || st.odjazd)) ? (st.przyjazd || st.odjazd) : '';
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = nm + (arr ? (' (przyj. ' + arr + ')') : '');
+        toSel.appendChild(opt);
+    }
+    const defTo = (prevTo > fromIdx && prevTo < stacjeArray.length) ? prevTo : (stacjeArray.length - 1);
+    toSel.value = String(defTo);
+    window.updateDutyQueueEditPreview();
+};
+
+window.updateDutyQueueEditPreview = () => {
+    const ctx = window._dqEditCtx;
+    const fromSel = document.getElementById('dqEditFromStation');
+    const toSel = document.getElementById('dqEditToStation');
+    const hintEl = document.getElementById('dqEditPreviewHint');
+    if (!ctx || !fromSel || !toSel || !hintEl) return;
+
+    const fromIdx = Math.max(0, parseInt(fromSel.value || '0', 10) || 0);
+    const toIdx = Math.max(fromIdx + 1, parseInt(toSel.value || String(ctx.stacjeArray.length - 1), 10));
+    const nowDate = new Date();
+    const baseMidnight = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + ctx.dayOffset, 0, 0, 0, 0);
+    const fromAbs = ctx.absTimes[fromIdx];
+    const fromMin = fromAbs ? (fromAbs.dep !== null ? fromAbs.dep : fromAbs.arr) : null;
+    const leadMin = window.getQueueWakeLeadMin();
+
+    let previewTxt = 'Odcinek: ' + ((toIdx - fromIdx) + 1) + ' przystanków';
+    if (fromMin !== null) {
+        const depMs = baseMidnight.getTime() + (fromMin * 60 * 1000);
+        const wakeMs = depMs - (leadMin * 60 * 1000);
+        const dDep = new Date(depMs);
+        const dWake = new Date(wakeMs);
+        const fmt = function(d) {
+            return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + ' ' +
+                String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+        };
+        previewTxt += ' \u2022 Odjazd: ' + fmt(dDep) + ' \u2022 Wybudzenie: ' + fmt(dWake);
+        if (wakeMs <= Date.now()) {
+            previewTxt += ' (czas już minął — wybierz Jutro lub uruchom ręcznie)';
+        }
+    }
+    hintEl.textContent = previewTxt;
+};
+
+window.saveDutyQueueEdit = async () => {
+    const ctx = window._dqEditCtx;
+    const fromSel = document.getElementById('dqEditFromStation');
+    const toSel = document.getElementById('dqEditToStation');
+    if (!ctx || !fromSel || !toSel) return;
+
+    const fromIdx = Math.max(0, parseInt(fromSel.value || '0', 10) || 0);
+    const toIdx = parseInt(toSel.value || String(ctx.stacjeArray.length - 1), 10);
+    if (isNaN(toIdx) || toIdx <= fromIdx || toIdx >= ctx.stacjeArray.length) {
+        alert('Stacja końcowa (DO) musi znajdować się po stacji początkowej (OD).');
+        return;
+    }
+
+    const fromObj = ctx.stacjeArray[fromIdx];
+    const toObj = ctx.stacjeArray[toIdx];
+    const fromName = String(typeof fromObj === 'string' ? fromObj : (fromObj && fromObj.nazwa ? fromObj.nazwa : '')).trim().toUpperCase();
+    const toName = String(typeof toObj === 'string' ? toObj : (toObj && toObj.nazwa ? toObj.nazwa : '')).trim().toUpperCase();
+    const fromDepStr = (fromObj && typeof fromObj === 'object' && (fromObj.odjazd || fromObj.przyjazd)) ? String(fromObj.odjazd || fromObj.przyjazd).trim() : '';
+    const toArrStr = (toObj && typeof toObj === 'object' && (toObj.przyjazd || toObj.odjazd)) ? String(toObj.przyjazd || toObj.odjazd).trim() : '';
+
+    const nowDate = new Date();
+    const baseMidnight = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + ctx.dayOffset, 0, 0, 0, 0);
+    const opDateStr = getLocalYYYYMMDD(baseMidnight);
+    const fromAbs = ctx.absTimes[fromIdx];
+    const toAbs = ctx.absTimes[toIdx];
+    const fromMin = fromAbs ? (fromAbs.dep !== null ? fromAbs.dep : fromAbs.arr) : null;
+    const fromArrMin = fromAbs ? (fromAbs.arr !== null ? fromAbs.arr : fromAbs.dep) : null;
+    const toMin = toAbs ? (toAbs.arr !== null ? toAbs.arr : toAbs.dep) : null;
+    const plannedDepartureMs = (fromMin !== null) ? (baseMidnight.getTime() + fromMin * 60 * 1000) : 0;
+    const plannedArrivalAtFromMs = (fromArrMin !== null) ? (baseMidnight.getTime() + fromArrMin * 60 * 1000) : plannedDepartureMs;
+    const plannedArrivalMs = (toMin !== null) ? (baseMidnight.getTime() + toMin * 60 * 1000) : 0;
+
+    const stopsPayload = [];
+    for (let i = fromIdx; i <= toIdx; i++) {
+        const st = ctx.stacjeArray[i];
+        const stName = String(typeof st === 'string' ? st : (st && st.nazwa ? st.nazwa : '')).trim().toUpperCase();
+        if (!stName) continue;
+        const stDict = window.findStationInDictFast(stName, st && st.epa);
+        if (!stDict) continue;
+        let sLat = null;
+        let sLng = null;
+        if (stDict.lokalizacja_gps) {
+            sLat = stDict.lokalizacja_gps.latitude !== undefined ? stDict.lokalizacja_gps.latitude : stDict.lokalizacja_gps._lat;
+            sLng = stDict.lokalizacja_gps.longitude !== undefined ? stDict.lokalizacja_gps.longitude : stDict.lokalizacja_gps._long;
+        } else if (stDict.lat !== undefined && stDict.lng !== undefined) {
+            sLat = stDict.lat;
+            sLng = stDict.lng;
+        }
+        if (typeof sLat !== 'number' || typeof sLng !== 'number' || isNaN(sLat) || isNaN(sLng)) continue;
+
+        let platStr = '';
+        if (typeof st === 'object' && st !== null && typeof window.resolveStationPlatformForDate === 'function') {
+            const pInfo = window.resolveStationPlatformForDate(st, opDateStr);
+            if (pInfo && (pInfo.peron || pInfo.tor)) {
+                const rom = pInfo.peron ? window.formatPlatformRoman(pInfo.peron) : '';
+                if (rom && pInfo.tor) platStr = rom + '/' + pInfo.tor;
+                else if (rom) platStr = /^BUS$/i.test(rom) ? rom : ('Peron ' + rom);
+                else platStr = 'tor ' + pInfo.tor;
+            }
+        }
+        const radioRaw = String(stDict.kanal_glowny || stDict.kanaly_radiowe || stDict.radio || '').split(',')[0].trim();
+        const hasGsmR = Boolean(stDict.gsm_r === 1 || stDict.gsm_r === '1' || stDict.gsm_r === true);
+        const planTimeStr = (st && typeof st === 'object') ? String(st.przyjazd || st.odjazd || '').trim() : '';
+
+        stopsPayload.push({
+            name: stName,
+            lat: sLat,
+            lng: sLng,
+            platform: platStr,
+            radio: radioRaw,
+            gsmR: hasGsmR,
+            planTime: planTimeStr,
+            delay: ''
+        });
+    }
+
+    const queue = window.getDutyQueue();
+    const idx = queue.findIndex(function(q) { return q && q.id === ctx.queueId; });
+    if (idx >= 0) {
+        const prev = queue[idx];
+        const trainNum = String(prev.trainNumber || prev.trainNum || '').trim();
+        queue[idx] = Object.assign({}, prev, {
+            trainKey: trainNum + '_' + fromIdx + '_' + toIdx,
+            operatingDate: opDateStr,
+            fromStation: fromName,
+            toStation: toName,
+            fromIdx: fromIdx,
+            toIdx: toIdx,
+            toStationIsTerminal: (toIdx === ctx.stacjeArray.length - 1),
+            plannedDepartureMs: plannedDepartureMs,
+            plannedArrivalAtFromMs: plannedArrivalAtFromMs,
+            plannedDepStr: fromDepStr,
+            toStationPlannedArrivalMs: plannedArrivalMs,
+            toStationPlannedArrStr: toArrStr,
+            stops: stopsPayload.length > 0 ? stopsPayload : prev.stops
+        });
+        queue.sort(function(a, b) {
+            const ta = Number(a && a.plannedDepartureMs) || 0;
+            const tb = Number(b && b.plannedDepartureMs) || 0;
+            if (ta > 0 && tb > 0) return ta - tb;
+            return 0;
+        });
+        window.saveDutyQueueLocal(queue);
+
+        const hasActive = Boolean(window.getActiveDuty());
+        const native = window.StacjaNative || window.AkbNative;
+        if (native && native.isNative && typeof native.setDutyQueue === 'function') {
+            const res = await native.setDutyQueue(queue, !hasActive);
+            window._dutyQueueNextWakeAtMs = (res && typeof res.nextWakeAtMs === 'number') ? res.nextWakeAtMs : 0;
+        }
+        window.renderDutyQueuePanel();
+        if (native && typeof native.showToast === 'function') {
+            native.showToast('Zapisano zmiany w Planie zmiany.', 2600);
+        }
+    }
+    window.closeDutyQueueEditModal();
 };
 
 window.syncDutyQueueFromNative = async () => {
@@ -4760,12 +5266,15 @@ window.syncDutyQueueFromNative = async () => {
         window._dutyQueueNextWakeAtMs = Number(res.nextWakeAtMs) || 0;
         window.syncQueuePrefsUi();
 
-        // Jeśli natywny DutyWakeReceiver automatycznie wybudził i uruchomił kolejny pociąg w tle -> przejmij go w UI!
+        // Jeśli natywny DutyWakeReceiver automatycznie wybudził i uruchomił kolejny pociąg w tle -> przejmij go cicho w UI!
         if (res.lastAutoStartedJson && typeof res.lastAutoStartedJson === 'string' && res.lastAutoStartedJson.trim()) {
             try {
                 const autoDuty = JSON.parse(res.lastAutoStartedJson);
                 if (typeof native.clearLastAutoStartedNative === 'function') {
                     await native.clearLastAutoStartedNative();
+                }
+                if (typeof native.clearCompletedDutyFlag === 'function') {
+                    await native.clearCompletedDutyFlag();
                 }
                 if (autoDuty && autoDuty.trainNumber) {
                     const cur = window.getActiveDuty();
@@ -5747,11 +6256,11 @@ window.restoreLastState = async () => {
     }
     let savedDuty = window.getActiveDuty();
 
-    // 1. Sprawdź czy w tle usługa Androida automatycznie zakończyła obsługę na stacji DO
+    // 1. Sprawdź czy w tle usługa Androida automatycznie zakończyła obsługę na stacji DO (tylko gdy nie jedzie już kolejny pociąg!)
     if (savedDuty && native && native.isNative && typeof native.getTrackingState === 'function') {
         try {
             const st = await native.getTrackingState();
-            if (st && st.lastCompletedDutyKey && st.lastCompletedDutyKey === savedDuty.trainKey) {
+            if (st && !st.running && st.lastCompletedDutyKey && st.lastCompletedDutyKey === savedDuty.trainKey) {
                 window.handleDutyAutoCompleted(
                     st.lastCompletedDutyReason || 'hybrid_gps_plk',
                     st.lastCompletedDutyToStation || st.lastCompletedDutyStation || savedDuty.toStation
@@ -7791,7 +8300,7 @@ window.handlePwaWakeUp = function(reason) {
     const savedDutyWake = (typeof window.getActiveDuty === 'function') ? window.getActiveDuty() : null;
     if (savedDutyWake && nativeWake && nativeWake.isNative && typeof nativeWake.getTrackingState === 'function') {
         nativeWake.getTrackingState().then(function(st) {
-            if (st && st.lastCompletedDutyKey && st.lastCompletedDutyKey === savedDutyWake.trainKey) {
+            if (st && !st.running && st.lastCompletedDutyKey && st.lastCompletedDutyKey === savedDutyWake.trainKey) {
                 if (typeof window.handleDutyAutoCompleted === 'function') {
                     window.handleDutyAutoCompleted(
                         st.lastCompletedDutyReason || 'hybrid_gps_plk',
@@ -8709,10 +9218,14 @@ function wyswietlWidok() {
         if (uniqueNumbers.length === 1) {
             const now = new Date();
             const bestMatch = resolveTrainMatchForMode(pociagi, now, window._trainDepartureDateMode || 'auto');
-            if (!activeDuty && typeof window.populateDutyStationSelectors === 'function') {
+            const setupEl = document.getElementById('dutySetupPanel');
+            const isMidShiftAdding = Boolean(activeDuty && setupEl && setupEl.style.display !== 'none');
+            if ((!activeDuty || isMidShiftAdding) && typeof window.populateDutyStationSelectors === 'function') {
                 window.populateDutyStationSelectors(bestMatch.pociag, bestMatch);
             }
-            generujWidokTrasy(bestMatch.pociag, swieto, day, listContainer, mainBox, bestMatch);
+            if (!isMidShiftAdding) {
+                generujWidokTrasy(bestMatch.pociag, swieto, day, listContainer, mainBox, bestMatch);
+            }
         } else {
             if (typeof window.stopTrainTracking === 'function') window.stopTrainTracking();
             const fabContainer = document.getElementById('trainFabContainer');
@@ -8757,10 +9270,14 @@ function wyswietlWidok() {
         if (uniqueNumbers.length === 1) {
             const now = new Date();
             const bestMatch = resolveTrainMatchForMode(pociagi, now, window._trainDepartureDateMode || 'auto');
-            if (!activeDuty && typeof window.populateDutyStationSelectors === 'function') {
+            const setupEl = document.getElementById('dutySetupPanel');
+            const isMidShiftAdding = Boolean(activeDuty && setupEl && setupEl.style.display !== 'none');
+            if ((!activeDuty || isMidShiftAdding) && typeof window.populateDutyStationSelectors === 'function') {
                 window.populateDutyStationSelectors(bestMatch.pociag, bestMatch);
             }
-            generujWidokTrasy(bestMatch.pociag, swieto, day, listContainer, mainBox, bestMatch);
+            if (!isMidShiftAdding) {
+                generujWidokTrasy(bestMatch.pociag, swieto, day, listContainer, mainBox, bestMatch);
+            }
         } else {
             if (typeof window.stopTrainTracking === 'function') window.stopTrainTracking();
             const fabContainer = document.getElementById('trainFabContainer');
@@ -10033,10 +10550,15 @@ function generujWidokTrasy(pociag, swieto, day, listContainer, mainBox, bestMatc
         window.updateDelayFabIndicator();
     }
 
-    if (activeStationIndex !== -1) {
-        window.centerOnElement(document.querySelector('.train-route-table tr.active-station-row'));
-    } else if (activeBetweenIndex !== -1) {
-        window.centerOnElement(document.querySelector('.train-route-table tr.train-moving-row'));
+    // Nie scrolluj automatycznie na tabelę trasy, gdy użytkownik dopiero konfiguruje pociąg w #dutySetupPanel!
+    const setupPanelForScroll = document.getElementById('dutySetupPanel');
+    const isConfiguringDuty = Boolean(setupPanelForScroll && setupPanelForScroll.style.display !== 'none');
+    if (!isConfiguringDuty) {
+        if (activeStationIndex !== -1) {
+            window.centerOnElement(document.querySelector('.train-route-table tr.active-station-row'));
+        } else if (activeBetweenIndex !== -1) {
+            window.centerOnElement(document.querySelector('.train-route-table tr.train-moving-row'));
+        }
     }
 
     // Pobranie i prezentacja aktualnego opóźnienia LIVE

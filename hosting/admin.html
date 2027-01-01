@@ -289,6 +289,20 @@
                         <label for="cfgMaintenanceMsg">Treść komunikatu przerwy serwisowej</label>
                         <input type="text" id="cfgMaintenanceMsg" maxlength="500" placeholder="Trwają prace konserwacyjne Stacja Alert. Spróbuj ponownie za chwilę.">
                     </div>
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
+                        <div class="field">
+                            <label for="cfgMinAppBuild">Blokada starych wersji — minimalny build (<code>0</code> = wyłączona)</label>
+                            <input type="number" id="cfgMinAppBuild" min="0" max="100000" step="1" placeholder="np. 10 (0 = bez blokady)">
+                        </div>
+                        <div class="field">
+                            <label for="cfgMinAppVersion">Etykieta wymaganej wersji (opcjonalnie)</label>
+                            <input type="text" id="cfgMinAppVersion" maxlength="40" placeholder="np. v1.0.10-BETA">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="cfgMinAppMessage">Komunikat wymuszonej aktualizacji (dla zablokowanych wersji)</label>
+                        <input type="text" id="cfgMinAppMessage" maxlength="400" placeholder="Ta wersja aplikacji jest nieaktualna. Pobierz najnowszą wersję Stacja Alert, aby kontynuować.">
+                    </div>
                     <label class="switch-row">
                         <div>
                             <div style="font-weight:800;">Wyłącz telemetrię globalnie (kill-switch)</div>

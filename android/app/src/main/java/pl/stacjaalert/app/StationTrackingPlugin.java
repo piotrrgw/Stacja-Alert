@@ -739,7 +739,7 @@ public class StationTrackingPlugin extends Plugin {
                 DutyWakeReceiver.cancelScheduledWakeup(ctx);
                 wakeAtMs = 0L;
             } else if (!StationTrackingService.isRunning() && (scheduleStandby || wakeAtMs > 0L)) {
-                wakeAtMs = DutyWakeReceiver.scheduleNextWakeup(ctx, 0L, null);
+                wakeAtMs = DutyWakeReceiver.scheduleNextWakeup(ctx, 0L, null, false);
             }
             JSObject res = new JSObject();
             res.put("ok", true);
@@ -767,7 +767,7 @@ public class StationTrackingPlugin extends Plugin {
         }
         long wakeAtMs = DutyQueueStore.getNextWakeAtMs(ctx);
         if (!StationTrackingService.isRunning() && wakeAtMs > 0L && DutyQueueStore.peekNext(ctx) != null) {
-            wakeAtMs = DutyWakeReceiver.scheduleNextWakeup(ctx, 0L, null);
+            wakeAtMs = DutyWakeReceiver.scheduleNextWakeup(ctx, 0L, null, false);
         }
         JSObject res = new JSObject();
         res.put("wakeLeadMin", DutyQueueStore.getWakeLeadMin(ctx));

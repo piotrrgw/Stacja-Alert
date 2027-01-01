@@ -641,6 +641,7 @@ function tryCloseOpenUiOverlay() {
         }
     }
     const overlayCandidates = [
+        { id: 'dutyQueueEditModal', closeFn: 'closeDutyQueueEditModal' },
         { id: 'permissionsModal', closeFn: 'closePermissionsModal' },
         { id: 'troubleModal', closeFn: null },
         { id: 'menuOverlay', closeFn: 'toggleMenu' },

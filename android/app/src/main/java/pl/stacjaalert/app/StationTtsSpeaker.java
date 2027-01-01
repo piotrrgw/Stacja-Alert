@@ -168,12 +168,23 @@ public final class StationTtsSpeaker {
     }
 
     public static synchronized void speakApproachAfterChime(Context ctx, String rawStationName, long delayMs, boolean criticalMode) {
+        String spokenStation = formatStationNameForSpeech(rawStationName);
+        if (spokenStation.isEmpty()) return;
+        speakPhraseAfterDelay(ctx, "Zbliżasz się do stacji " + spokenStation, delayMs, criticalMode);
+    }
+
+    public static synchronized void speakIncomingTrainAfterChime(Context ctx, String rawStationName, long delayMs, boolean criticalMode) {
+        String spokenStation = formatStationNameForSpeech(rawStationName);
+        if (spokenStation.isEmpty()) return;
+        speakPhraseAfterDelay(ctx, "Twój pociąg zbliża się do stacji " + spokenStation, delayMs, criticalMode);
+    }
+
+    public static synchronized void speakPhraseAfterDelay(Context ctx, String phrase, long delayMs, boolean criticalMode) {
         if (ctx != null) {
             appContext = ctx.getApplicationContext();
         }
-        String spokenStation = formatStationNameForSpeech(rawStationName);
-        if (spokenStation.isEmpty()) return;
-        final String phrase = "Zbliżasz się do stacji " + spokenStation;
+        if (phrase == null || phrase.trim().isEmpty()) return;
+        final String cleanPhrase = phrase.trim();
 
         ensureInitialized(appContext, null);
 
@@ -189,7 +200,7 @@ public final class StationTtsSpeaker {
             synchronized (StationTtsSpeaker.class) {
                 pendingSpeakTask = null;
                 if (!ready) {
-                    queuedSpeechText = phrase;
+                    queuedSpeechText = cleanPhrase;
                     queuedCriticalMode = criticalMode;
                     ensureInitialized(appContext, null);
                     return;
@@ -198,7 +209,7 @@ public final class StationTtsSpeaker {
                     releaseTtsWakeLockSafely();
                     return;
                 }
-                speakNowInternal(phrase, criticalMode);
+                speakNowInternal(cleanPhrase, criticalMode);
             }
         };
         MAIN_HANDLER.postDelayed(pendingSpeakTask, safeDelay);

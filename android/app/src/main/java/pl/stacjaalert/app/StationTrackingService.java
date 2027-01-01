@@ -9,6 +9,7 @@ import android.app.Service;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.Color;
@@ -17,6 +18,7 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.AudioAttributes;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -85,11 +87,16 @@ public class StationTrackingService extends Service {
     public static final String CHANNEL_ARRIVAL_CRITICAL_ID = "stacja_alert_arrival_critical_v1";
     public static final String CHANNEL_ARRIVAL_NORMAL_ID = "stacja_alert_arrival_normal_v1";
     public static final String CHANNEL_DUTY_DONE_ID = "stacja_alert_duty_done_v1";
+    public static final String CHANNEL_LOW_BATTERY_ID = "stacja_alert_low_battery_v1";
 
     private static final int NOTIFICATION_ID_TRACKING = 52001;
     public static final int NOTIFICATION_ID_ALERT = 52002;
     public static final int NOTIFICATION_ID_ARRIVAL = 52003;
     private static final int NOTIFICATION_ID_DUTY_DONE = 52004;
+    private static final int NOTIFICATION_ID_LOW_BATTERY = 52007;
+
+    private static final int BATTERY_WARN_PCT = 15;
+    private static final int BATTERY_CRIT_PCT = 7;
 
     private static final double STATION_PROXIMITY_KM = 0.85;
     private static final double STATION_ARRIVAL_KM = 0.50;
@@ -257,6 +264,18 @@ public class StationTrackingService extends Service {
         doneCh.setDescription("Potwierdzenie automatycznego zakończenia obsługi i wyłączenia GPS.");
         doneCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(doneCh);
+
+        // 5. Ostrzeżenie o niskim poziomie baterii podczas służby
+        NotificationChannel battCh = new NotificationChannel(
+            CHANNEL_LOW_BATTERY_ID,
+            "Niski poziom baterii telefonu",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        battCh.setDescription("Ostrzega o niskim poziomie baterii podczas aktywnej obsługi pociągu (≤ 15% i ≤ 7%).");
+        battCh.enableVibration(true);
+        battCh.setVibrationPattern(new long[] { 0, 260, 140, 260 });
+        battCh.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(battCh);
     }
 
     public static PendingIntent createOpenAppPendingIntent(Context ctx) {
@@ -469,6 +488,8 @@ public class StationTrackingService extends Service {
     private String lastNotifStateKey = "";
     private long lastNotifUpdateMs = 0L;
     private Notification lastTrackingNotification = null;
+    private boolean batteryWarn15Notified = false;
+    private boolean batteryCrit7Notified = false;
 
     private final Runnable hybridHeartbeatRunnable = new Runnable() {
         @Override
@@ -507,13 +528,92 @@ public class StationTrackingService extends Service {
                         if (lastKnownFix.hasAccuracy()) d.put("acc", Math.round(lastKnownFix.getAccuracy()));
                         if (lastKnownFix.hasSpeed()) d.put("kmh", Math.round(lastKnownFix.getSpeed() * 3.6f));
                     }
+                    int[] battState = readBatteryState();
+                    if (battState[0] >= 0) {
+                        d.put("batt", battState[0]);
+                        d.put("chg", battState[1] == 1);
+                    }
                     BetaLogStore.log(StationTrackingService.this, "info", "gps", "gps_heartbeat", d);
                 } catch (Exception ignored) {}
             }
+            checkDeviceLowBattery();
             evaluateHybridDutyCompletion(Double.NaN, Float.NaN);
             mainHandler.postDelayed(this, 30_000L);
         }
     };
+
+    private int[] readBatteryState() {
+        try {
+            Intent bi = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bi != null) {
+                int level = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                int status = bi.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                boolean charging = (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL);
+                int pct = (level >= 0 && scale > 0) ? Math.round((level * 100.0f) / scale) : -1;
+                return new int[] { pct, charging ? 1 : 0 };
+            }
+        } catch (Exception ignored) {}
+        return new int[] { -1, 0 };
+    }
+
+    private void checkDeviceLowBattery() {
+        int[] st = readBatteryState();
+        int pct = st[0];
+        boolean charging = (st[1] == 1);
+        if (pct < 0) return;
+
+        if (charging || pct > BATTERY_WARN_PCT + 5) {
+            batteryWarn15Notified = false;
+            batteryCrit7Notified = false;
+            return;
+        }
+        if (pct > BATTERY_CRIT_PCT + 4) {
+            batteryCrit7Notified = false;
+        }
+
+        if (pct <= BATTERY_CRIT_PCT && !batteryCrit7Notified) {
+            batteryCrit7Notified = true;
+            batteryWarn15Notified = true;
+            postLowBatteryNotification(pct, true);
+            if (alertsEnabled && ttsEnabled) {
+                StationTtsSpeaker.speakPhraseAfterDelay(this, "Uwaga, krytycznie niski poziom baterii telefonu, pozostało " + pct + " procent", 600L, criticalMode);
+            }
+            try {
+                BetaLogStore.log(this, "warn", "batt", "battery_low_critical", new JSONObject().put("pct", pct));
+            } catch (Exception ignored) {}
+        } else if (pct <= BATTERY_WARN_PCT && !batteryWarn15Notified) {
+            batteryWarn15Notified = true;
+            postLowBatteryNotification(pct, false);
+            try {
+                BetaLogStore.log(this, "warn", "batt", "battery_low_warn", new JSONObject().put("pct", pct));
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void postLowBatteryNotification(int pct, boolean isCritical) {
+        ensureChannels(this);
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        String title = isCritical
+            ? ("KRYTYCZNIE NISKA BATERIA (" + pct + "%)")
+            : ("Niski poziom baterii (" + pct + "%)");
+        String body = isCritical
+            ? "Podłącz telefon do ładowarki natychmiast — grozi wyłączenie alarmów stacyjnych!"
+            : "Podłącz ładowarkę lub powerbank, aby utrzymać ciągłość alarmów GPS podczas obsługi.";
+        Notification notif = new NotificationCompat.Builder(this, CHANNEL_LOW_BATTERY_ID)
+            .setSmallIcon(R.drawable.ic_stat_akb)
+            .setColor(Color.parseColor(isCritical ? "#f43f5e" : "#f59e0b"))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenAppPendingIntent(this))
+            .build();
+        nm.notify(NOTIFICATION_ID_LOW_BATTERY, notif);
+    }
 
     private final LocationListener gpsListener = new LocationListener() {
         @Override
@@ -1478,9 +1578,11 @@ public class StationTrackingService extends Service {
             return;
         }
 
-        // Odpytuj lekki dokument PLK tylko w strefie końcowej (< 15 km od stacji DO lub blisko planowego przyjazdu)
+        // Odpytuj lekki dokument PLK tylko w strefie końcowej (< 15 km od stacji DO lub blisko planowego przyjazdu,
+        // ale NIE odpytuj co 90 s z powodu samego czasu, jeśli świeży GPS potwierdza, że do stacji DO jest > 20 km).
         boolean inEndZoneByGps = arrivedAtDutyEnd || (!Double.isNaN(effectiveDistKm) && effectiveDistKm <= PLK_POLL_DISTANCE_KM);
-        boolean inEndZoneByTime = toStationPlannedArrivalMs > 0L && now >= (toStationPlannedArrivalMs - 10L * 60L * 1000L);
+        boolean freshGpsFarFromEnd = !arrivedAtDutyEnd && !Double.isNaN(effectiveDistKm) && effectiveDistKm > 20.0;
+        boolean inEndZoneByTime = !freshGpsFarFromEnd && toStationPlannedArrivalMs > 0L && now >= (toStationPlannedArrivalMs - 10L * 60L * 1000L);
         if ((inEndZoneByGps || inEndZoneByTime) && !plkCheckInFlight && (now - lastPlkCheckMs) >= PLK_POLL_INTERVAL_MS) {
             triggerBackgroundPlkExecutionCheck();
         }
@@ -1906,6 +2008,9 @@ public class StationTrackingService extends Service {
                 .setCustomContentView(collapsed)
                 .setCustomBigContentView(expanded);
         } catch (Exception e) {
+            try {
+                BetaLogStore.log(this, "warn", "sys", "notif_render_error", new JSONObject().put("msg", String.valueOf(e.getMessage())));
+            } catch (Exception ignored) {}
             builder.setStyle(new NotificationCompat.BigTextStyle().bigText(bigText));
         }
 

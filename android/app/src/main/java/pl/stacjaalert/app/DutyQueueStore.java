@@ -18,6 +18,7 @@ public final class DutyQueueStore {
     private static final String KEY_NEXT_WAKE_AT_MS = "next_wake_at_ms";
     private static final String KEY_NEXT_WAKE_DUTY_ID = "next_wake_duty_id";
     private static final String KEY_LAST_AUTO_STARTED = "last_auto_started";
+    private static final String KEY_INCOMING_NOTIFIED = "incoming_notified_json";
     private static final int MAX_QUEUE_ITEMS = 12;
 
     private static final Object LOCK = new Object();
@@ -188,6 +189,37 @@ public final class DutyQueueStore {
         if (ctx == null) return;
         synchronized (LOCK) {
             prefs(ctx).edit().putString(KEY_LAST_AUTO_STARTED, "").apply();
+        }
+    }
+
+    public static boolean hasIncomingNotified(Context ctx, String key) {
+        if (ctx == null || key == null || key.isEmpty()) return false;
+        synchronized (LOCK) {
+            String raw = prefs(ctx).getString(KEY_INCOMING_NOTIFIED, "[]");
+            try {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) {
+                    if (key.equals(arr.optString(i, ""))) return true;
+                }
+            } catch (Exception ignored) {}
+            return false;
+        }
+    }
+
+    public static void markIncomingNotified(Context ctx, String key) {
+        if (ctx == null || key == null || key.isEmpty()) return;
+        synchronized (LOCK) {
+            JSONArray out = new JSONArray();
+            try {
+                JSONArray existing = new JSONArray(prefs(ctx).getString(KEY_INCOMING_NOTIFIED, "[]"));
+                int start = Math.max(0, existing.length() - 25);
+                for (int i = start; i < existing.length(); i++) {
+                    String s = existing.optString(i, "");
+                    if (!s.isEmpty() && !key.equals(s)) out.put(s);
+                }
+            } catch (Exception ignored) {}
+            out.put(key);
+            prefs(ctx).edit().putString(KEY_INCOMING_NOTIFIED, out.toString()).apply();
         }
     }
 }

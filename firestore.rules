@@ -258,6 +258,7 @@ service cloud.firestore {
     function isValidSystemConfig() {
       let allowed = [
         'maintenanceMode', 'maintenanceMessage', 'disableTelemetry',
+        'minAppBuild', 'minAppVersion', 'minAppMessage',
         'betaLogsEnabled', 'betaLogsMinLevel', 'betaDebugClients',
         'announcements', 'updatedAt', 'updatedBy'
       ];
@@ -271,6 +272,9 @@ service cloud.firestore {
         && request.resource.data.maintenanceMode is bool
         && validStr('maintenanceMessage', 0, 500)
         && request.resource.data.disableTelemetry is bool
+        && (!('minAppBuild' in request.resource.data) || (request.resource.data.minAppBuild is int && request.resource.data.minAppBuild >= 0 && request.resource.data.minAppBuild <= 100000))
+        && (!('minAppVersion' in request.resource.data) || validStr('minAppVersion', 0, 40))
+        && (!('minAppMessage' in request.resource.data) || validStr('minAppMessage', 0, 400))
         && (!('betaLogsEnabled' in request.resource.data) || request.resource.data.betaLogsEnabled is bool)
         && (!('betaLogsMinLevel' in request.resource.data) || (request.resource.data.betaLogsMinLevel is string && request.resource.data.betaLogsMinLevel in ['info', 'warn', 'error']))
         && (!('betaDebugClients' in request.resource.data) || (request.resource.data.betaDebugClients is list && request.resource.data.betaDebugClients.size() <= 30))

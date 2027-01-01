@@ -827,6 +827,9 @@ async function loadSystemConfig() {
             maintenanceMode: Boolean(d.maintenanceMode),
             maintenanceMessage: String(d.maintenanceMessage || ""),
             disableTelemetry: Boolean(d.disableTelemetry),
+            minAppBuild: Math.max(0, parseInt(d.minAppBuild || "0", 10) || 0),
+            minAppVersion: String(d.minAppVersion || ""),
+            minAppMessage: String(d.minAppMessage || ""),
             betaLogsEnabled: d.betaLogsEnabled !== false,
             betaLogsMinLevel: (d.betaLogsMinLevel === "warn" || d.betaLogsMinLevel === "error") ? d.betaLogsMinLevel : "info",
             betaDebugClients: Array.isArray(d.betaDebugClients) ? d.betaDebugClients.slice(0, 30) : [],
@@ -837,6 +840,9 @@ async function loadSystemConfig() {
             maintenanceMode: false,
             maintenanceMessage: "",
             disableTelemetry: false,
+            minAppBuild: 0,
+            minAppVersion: "",
+            minAppMessage: "",
             betaLogsEnabled: true,
             betaLogsMinLevel: "info",
             betaDebugClients: [],
@@ -850,6 +856,12 @@ function renderSystemConfig() {
     document.getElementById("cfgMaintenanceMode").checked = state.systemConfig.maintenanceMode;
     document.getElementById("cfgMaintenanceMsg").value = state.systemConfig.maintenanceMessage;
     document.getElementById("cfgDisableTelemetry").checked = state.systemConfig.disableTelemetry;
+    const elMinBuild = document.getElementById("cfgMinAppBuild");
+    if (elMinBuild) elMinBuild.value = String(state.systemConfig.minAppBuild || 0);
+    const elMinVer = document.getElementById("cfgMinAppVersion");
+    if (elMinVer) elMinVer.value = state.systemConfig.minAppVersion || "";
+    const elMinMsg = document.getElementById("cfgMinAppMessage");
+    if (elMinMsg) elMinMsg.value = state.systemConfig.minAppMessage || "";
     const elBetaEn = document.getElementById("cfgBetaLogsEnabled");
     if (elBetaEn) elBetaEn.checked = state.systemConfig.betaLogsEnabled !== false;
     const elBetaLvl = document.getElementById("cfgBetaLogsMinLevel");
@@ -905,10 +917,17 @@ async function saveSystemConfigToFirestore() {
     const elBetaLvl = document.getElementById("cfgBetaLogsMinLevel");
     const betaLvlRaw = elBetaLvl ? String(elBetaLvl.value || "info") : "info";
     const betaLvl = (betaLvlRaw === "warn" || betaLvlRaw === "error") ? betaLvlRaw : "info";
+    const elMinBuild = document.getElementById("cfgMinAppBuild");
+    const elMinVer = document.getElementById("cfgMinAppVersion");
+    const elMinMsg = document.getElementById("cfgMinAppMessage");
+    const minBuildVal = Math.max(0, Math.min(100000, parseInt(elMinBuild ? elMinBuild.value : "0", 10) || 0));
     const payload = {
         maintenanceMode: Boolean(document.getElementById("cfgMaintenanceMode").checked),
         maintenanceMessage: String(document.getElementById("cfgMaintenanceMsg").value || "").trim().slice(0, 500),
         disableTelemetry: Boolean(document.getElementById("cfgDisableTelemetry").checked),
+        minAppBuild: minBuildVal,
+        minAppVersion: String(elMinVer ? elMinVer.value : "").trim().slice(0, 40),
+        minAppMessage: String(elMinMsg ? elMinMsg.value : "").trim().slice(0, 400),
         betaLogsEnabled: elBetaEn ? Boolean(elBetaEn.checked) : true,
         betaLogsMinLevel: betaLvl,
         announcements: cleanAnn,
@@ -925,13 +944,16 @@ async function saveSystemConfigToFirestore() {
     state.systemConfig.maintenanceMode = payload.maintenanceMode;
     state.systemConfig.maintenanceMessage = payload.maintenanceMessage;
     state.systemConfig.disableTelemetry = payload.disableTelemetry;
+    state.systemConfig.minAppBuild = payload.minAppBuild;
+    state.systemConfig.minAppVersion = payload.minAppVersion;
+    state.systemConfig.minAppMessage = payload.minAppMessage;
     state.systemConfig.betaLogsEnabled = payload.betaLogsEnabled;
     state.systemConfig.betaLogsMinLevel = payload.betaLogsMinLevel;
     state.systemConfig.announcements = cleanAnn;
     await writeAuditLog(
         "config_update",
         "system/config",
-        "maintenance=" + payload.maintenanceMode + ", disableTelemetry=" + payload.disableTelemetry + ", betaLogs=" + payload.betaLogsEnabled + "(" + payload.betaLogsMinLevel + "), ann=" + cleanAnn.length
+        "maintenance=" + payload.maintenanceMode + ", minBuild=" + payload.minAppBuild + ", disableTelemetry=" + payload.disableTelemetry + ", betaLogs=" + payload.betaLogsEnabled + "(" + payload.betaLogsMinLevel + "), ann=" + cleanAnn.length
     );
     showToast("Zapisano konfigurację Stacja Alert w Firestore.");
     renderSystemConfig();

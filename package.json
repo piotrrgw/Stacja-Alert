@@ -1,6 +1,6 @@
 {
   "name": "stacja-alert",
-  "version": "1.0.9-beta",
+  "version": "1.0.10-beta",
   "private": true,
   "description": "Stacja Alert — asystent trasy pociągu i alarmów stacyjnych Android APK (Capacitor 8)",
   "scripts": {

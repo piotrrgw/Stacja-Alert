@@ -5798,43 +5798,36 @@ html[data-theme="dark"]:not([data-mourning="true"]) body {
 html[data-theme="dark"]:not([data-mourning="true"]) .glass-panel,
 html[data-theme="dark"]:not([data-mourning="true"]) .glass-modal,
 html[data-theme="dark"]:not([data-mourning="true"]) .history-card {
-    background-color: rgba(20, 30, 50, 0.84);
+    background-color: rgba(16, 25, 44, 0.93);
     background-image: linear-gradient(90deg, rgba(56, 189, 248, 0.72), rgba(16, 185, 129, 0.72));
     background-size: 100% 2px;
     background-repeat: no-repeat;
     background-position: top center;
-    border-color: rgba(148, 163, 184, 0.18);
+    border-color: rgba(148, 163, 184, 0.20);
     border-radius: 18px;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--shadow);
 }
 
 html[data-theme="dark"]:not([data-mourning="true"]) .date-bar {
-    background: rgba(15, 23, 42, 0.78);
-    border-color: rgba(148, 163, 184, 0.18);
+    background: rgba(14, 22, 40, 0.92);
+    border-color: rgba(148, 163, 184, 0.20);
     border-radius: 14px;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
 }
 
 html[data-theme="dark"]:not([data-mourning="true"]) .burger-btn {
-    background: rgba(20, 30, 50, 0.82);
+    background: rgba(18, 28, 48, 0.94);
     border-color: rgba(148, 163, 184, 0.22);
     border-radius: 12px;
     color: #38bdf8;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
 }
 html[data-theme="dark"]:not([data-mourning="true"]) .burger-btn:hover {
     border-color: rgba(56, 189, 248, 0.55);
-    background: rgba(30, 41, 66, 0.92);
+    background: rgba(28, 40, 66, 0.96);
 }
 
 html[data-theme="dark"]:not([data-mourning="true"]) .menu-content {
-    background: rgba(11, 18, 36, 0.96);
+    background: rgba(10, 17, 34, 0.98);
     border-right-color: rgba(148, 163, 184, 0.18);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
 }
 
 html[data-theme="dark"]:not([data-mourning="true"]) .toggle-btn.active,
@@ -5878,11 +5871,9 @@ html[data-theme="dark"]:not([data-mourning="true"]) .active-duty-hybrid-pill {
 }
 
 html[data-theme="dark"]:not([data-mourning="true"]) .perm-readiness-banner {
-    background: rgba(245, 158, 11, 0.12);
+    background: rgba(245, 158, 11, 0.14);
     border-color: rgba(245, 158, 11, 0.42);
     border-radius: 16px;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
 }
 
 html[data-theme="dark"]:not([data-mourning="true"]) .station-platform-tag {
@@ -6030,6 +6021,11 @@ html[data-theme="dark"]:not([data-mourning="true"]) .duty-station-select {
     border-color: rgba(16, 185, 129, 0.4);
     background: rgba(16, 185, 129, 0.12);
 }
+.duty-queue-icon-btn.is-edit {
+    color: var(--primary);
+    border-color: rgba(56, 189, 248, 0.4);
+    background: rgba(56, 189, 248, 0.12);
+}
 .duty-queue-icon-btn.is-del {
     color: var(--closed);
     border-color: rgba(244, 63, 94, 0.35);
@@ -6044,4 +6040,18 @@ html[data-theme="dark"]:not([data-mourning="true"]) .duty-station-select {
     background: linear-gradient(135deg, #10b981, #059669);
     color: #ffffff;
     border-color: transparent;
+}
+.duty-queue-add-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-height: 36px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--primary);
+    font-size: 0.74rem;
+    font-weight: 800;
+    cursor: pointer;
 }
