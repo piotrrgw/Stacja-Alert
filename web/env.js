@@ -3,8 +3,8 @@
 // Odczytywana zarówno w warstwie web (window), jak i w skryptach budowania / Gradle.
 // =============================================================================
 var APP_NAME = "Stacja Alert";
-var APP_VERSION = "v1.0.10-BETA";
-var APP_BUILD = "11";
+var APP_VERSION = "v1.0.11-BETA";
+var APP_BUILD = "12";
 var NATIVE_VERSION_CODE = 7;
 var GITHUB_REPO = "piotrrgw/Stacja-Alert";
 var APP_BIRTH_DATE = "27.12.2026";

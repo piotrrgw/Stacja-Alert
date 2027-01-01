@@ -9219,17 +9219,27 @@ function wyswietlWidok() {
             const now = new Date();
             const bestMatch = resolveTrainMatchForMode(pociagi, now, window._trainDepartureDateMode || 'auto');
             const setupEl = document.getElementById('dutySetupPanel');
-            const isMidShiftAdding = Boolean(activeDuty && setupEl && setupEl.style.display !== 'none');
+            const isSetupOpen = Boolean(setupEl && setupEl.style.display !== 'none');
+            const isMidShiftAdding = Boolean(activeDuty && isSetupOpen);
             if ((!activeDuty || isMidShiftAdding) && typeof window.populateDutyStationSelectors === 'function') {
                 window.populateDutyStationSelectors(bestMatch.pociag, bestMatch);
             }
-            if (!isMidShiftAdding) {
+            if (!activeDuty) {
+                // Tryb konfiguracji (1. pociąg -> 2. odcinek -> 3. koszyk lub start):
+                // nie generujemy jeszcze ciężkiej tabeli trasy ani nie scrollujemy ekranu.
+                mainBox.style.display = 'none';
+                listContainer.style.display = 'none';
+                listContainer.innerHTML = '';
+                const fabEl = document.getElementById('trainFabContainer');
+                if (fabEl) fabEl.style.display = 'none';
+                if (typeof window.hideStickyTrainHeader === 'function') window.hideStickyTrainHeader();
+            } else if (!isMidShiftAdding) {
                 generujWidokTrasy(bestMatch.pociag, swieto, day, listContainer, mainBox, bestMatch);
             }
         } else {
-            if (typeof window.stopTrainTracking === 'function') window.stopTrainTracking();
+            if (!activeDuty && typeof window.stopTrainTracking === 'function') window.stopTrainTracking();
             const fabContainer = document.getElementById('trainFabContainer');
-            if (fabContainer) fabContainer.style.display = 'none';
+            if (!activeDuty && fabContainer) fabContainer.style.display = 'none';
             const rangeBox = document.getElementById('dutyStationRangeBox');
             if (rangeBox) rangeBox.style.display = 'none';
             mainBox.style.display = 'block';
@@ -9271,17 +9281,27 @@ function wyswietlWidok() {
             const now = new Date();
             const bestMatch = resolveTrainMatchForMode(pociagi, now, window._trainDepartureDateMode || 'auto');
             const setupEl = document.getElementById('dutySetupPanel');
-            const isMidShiftAdding = Boolean(activeDuty && setupEl && setupEl.style.display !== 'none');
+            const isSetupOpen = Boolean(setupEl && setupEl.style.display !== 'none');
+            const isMidShiftAdding = Boolean(activeDuty && isSetupOpen);
             if ((!activeDuty || isMidShiftAdding) && typeof window.populateDutyStationSelectors === 'function') {
                 window.populateDutyStationSelectors(bestMatch.pociag, bestMatch);
             }
-            if (!isMidShiftAdding) {
+            if (!activeDuty) {
+                // Tryb konfiguracji (1. pociąg -> 2. odcinek -> 3. koszyk lub start):
+                // nie generujemy jeszcze ciężkiej tabeli trasy ani nie scrollujemy ekranu.
+                mainBox.style.display = 'none';
+                listContainer.style.display = 'none';
+                listContainer.innerHTML = '';
+                const fabEl = document.getElementById('trainFabContainer');
+                if (fabEl) fabEl.style.display = 'none';
+                if (typeof window.hideStickyTrainHeader === 'function') window.hideStickyTrainHeader();
+            } else if (!isMidShiftAdding) {
                 generujWidokTrasy(bestMatch.pociag, swieto, day, listContainer, mainBox, bestMatch);
             }
         } else {
-            if (typeof window.stopTrainTracking === 'function') window.stopTrainTracking();
+            if (!activeDuty && typeof window.stopTrainTracking === 'function') window.stopTrainTracking();
             const fabContainer = document.getElementById('trainFabContainer');
-            if (fabContainer) fabContainer.style.display = 'none';
+            if (!activeDuty && fabContainer) fabContainer.style.display = 'none';
             const rangeBox = document.getElementById('dutyStationRangeBox');
             if (rangeBox) rangeBox.style.display = 'none';
             mainBox.style.display = 'block';
@@ -9867,6 +9887,9 @@ function generujKartyStacji(kasy, swieto, day, dayType, listContainer, mainBox) 
 
 window.centerOnElement = (element, smooth = true) => {
     if (!element) return;
+    // Nigdy nie przewijaj automatycznie ekranu, gdy użytkownik konfiguruje pociąg w #dutySetupPanel!
+    const setupPanel = document.getElementById('dutySetupPanel');
+    if (setupPanel && setupPanel.style.display !== 'none') return;
     requestAnimationFrame(() => {
         setTimeout(() => {
             const rect = element.getBoundingClientRect();
